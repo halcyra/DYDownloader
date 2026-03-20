@@ -1,7 +1,10 @@
 *.iml
 .gradle
 .gradle-user-home
+/.android/
+/.android-home/
 .android-user-home
+/.fdroiddata/
 /local.properties
 /.idea/
 /.vscode/
@@ -13,8 +16,8 @@
 /captures
 .externalNativeBuild
 .cxx
-local.properties
 hs_err_pid*.log
+/gcm-diagnose.log
 app/build/
 app/release/
 app/.settings/
