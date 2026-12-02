@@ -8,6 +8,12 @@
     <string name="action_open_with">Open with</string>
     <string name="action_share">Share</string>
     <string name="download">Download</string>
+    <string name="download_with_count">Download (%1$d)</string>
+    <string name="home_empty_title">No downloads yet</string>
+    <string name="home_empty_subtitle">Tap + to paste a Douyin or TikTok link</string>
+    <string name="home_empty_filter_title">No matching works</string>
+    <string name="resource_empty_filter">No matching items</string>
+    <string name="preview_live_badge">LIVE</string>
     <string name="download_status_failed_short">Failed</string>
     <string name="download_status_queued_short">Queued</string>
     <string name="download_failed_reason">Download failed: %1$s</string>

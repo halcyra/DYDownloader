@@ -64,6 +64,19 @@ public class DownloadPayloadFactoryTest {
   }
 
   @Test
+  public void build_nonFirstLiveLeafResolvesCoverAtIndexZero() throws Exception {
+    ResourceItem liveLeaf =
+        new ResourceItem(
+            null, null, 1L, CardType.PHOTO.getIconResId(), "Photo 03", "", CardType.PHOTO, 1L, 0,
+            true, "https://example.com/live-cover-3.jpg", null, "aweme789#live:3",
+            List.of("https://example.com/live3.mp4"), true, "", "");
+
+    DownloadPayload payload = new DownloadPayloadFactory().build("", liveLeaf);
+
+    assertEquals("https://example.com/live-cover-3.jpg", payload.coverUrlAt(0));
+  }
+
+  @Test
   public void build_missingUrlsUsesPlatformSpecificProfileLoader() throws Exception {
     AtomicReference<Platform> requestedPlatform = new AtomicReference<>();
     AtomicReference<String> requestedSourceKey = new AtomicReference<>();

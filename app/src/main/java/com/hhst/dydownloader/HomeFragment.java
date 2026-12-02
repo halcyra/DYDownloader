@@ -65,6 +65,9 @@ public class HomeFragment extends Fragment
   private View searchContainer;
   private TextInputEditText searchInput;
   private View searchCloseButton;
+  private View homeEmptyView;
+  private TextView homeEmptyTitle;
+  private TextView homeEmptySubtitle;
   private String searchText = "";
   private CardType filterType = null;
   private int sortType = 0;
@@ -114,6 +117,9 @@ public class HomeFragment extends Fragment
     searchContainer = null;
     searchInput = null;
     searchCloseButton = null;
+    homeEmptyView = null;
+    homeEmptyTitle = null;
+    homeEmptySubtitle = null;
     super.onDestroyView();
   }
 
@@ -140,6 +146,9 @@ public class HomeFragment extends Fragment
     searchContainer = view.findViewById(R.id.searchContainer);
     searchInput = view.findViewById(R.id.searchInput);
     searchCloseButton = view.findViewById(R.id.searchCloseButton);
+    homeEmptyView = view.findViewById(R.id.homeEmptyView);
+    homeEmptyTitle = view.findViewById(R.id.homeEmptyTitle);
+    homeEmptySubtitle = view.findViewById(R.id.homeEmptySubtitle);
 
     androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(
         toolbar,
@@ -499,9 +508,20 @@ public class HomeFragment extends Fragment
           default -> Comparator.comparing(ResourceItem::createTime).reversed();
         };
 
+    List<HomeCard> display =
+        HomeCardList.build(fullList, queueCards.values(), activeQuery, filterType, comparator);
     if (adapter != null) {
-      adapter.submitList(
-          HomeCardList.build(fullList, queueCards.values(), activeQuery, filterType, comparator));
+      adapter.submitList(display);
+    }
+    if (homeEmptyView != null && homeEmptyTitle != null && homeEmptySubtitle != null) {
+      boolean empty = display.isEmpty();
+      homeEmptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
+      if (empty) {
+        boolean filtered = !activeQuery.isEmpty() || filterType != null;
+        homeEmptyTitle.setText(
+            filtered ? R.string.home_empty_filter_title : R.string.home_empty_title);
+        homeEmptySubtitle.setVisibility(filtered ? View.GONE : View.VISIBLE);
+      }
     }
   }
 

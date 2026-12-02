@@ -26,6 +26,7 @@ import com.hhst.dydownloader.douyin.MediaType;
 import com.hhst.dydownloader.manager.DownloadPermission;
 import com.hhst.dydownloader.manager.DownloadQueue;
 import com.hhst.dydownloader.manager.DownloadTask;
+import com.hhst.dydownloader.manager.SourceKeyUtils;
 import com.hhst.dydownloader.model.CardType;
 import com.hhst.dydownloader.model.Platform;
 import com.hhst.dydownloader.model.ResourceItem;
@@ -79,7 +80,7 @@ public class ResourceFragment extends Fragment
   private String snapshotToken;
   private ResourceAdapter adapter;
   private MaterialButtonToggleGroup filterGroup;
-  private View actionBar, btnToggleSelectAll, btnDownload, loadingProgress;
+  private View actionBar, btnToggleSelectAll, btnDownload, loadingProgress, resourceEmptyView;
   private String shareLink;
   private long resourceId = -1L;
   private ExecutorService loadExecutor;
@@ -201,6 +202,7 @@ public class ResourceFragment extends Fragment
     btnToggleSelectAll = null;
     btnDownload = null;
     loadingProgress = null;
+    resourceEmptyView = null;
     super.onDestroyView();
   }
 
@@ -275,6 +277,7 @@ public class ResourceFragment extends Fragment
     btnToggleSelectAll = view.findViewById(R.id.btnToggleSelectAll);
     btnDownload = view.findViewById(R.id.btnDownload);
     loadingProgress = view.findViewById(R.id.loadingProgress);
+    resourceEmptyView = view.findViewById(R.id.resourceEmptyView);
 
     if (filterGroup != null) {
       filterGroup.addOnButtonCheckedListener(
@@ -302,11 +305,13 @@ public class ResourceFragment extends Fragment
       loadFromDatabaseAsync(resourceId);
     } else {
       loadingProgress.setVisibility(View.GONE);
+      updateEmptyView();
     }
   }
 
   private void startConcurrentLoading(String text) {
     loadingProgress.setVisibility(View.VISIBLE);
+    updateEmptyView();
     ExecutorService exec = loadExecutor;
     if (exec == null) {
       loadingProgress.setVisibility(View.GONE);
@@ -532,7 +537,16 @@ public class ResourceFragment extends Fragment
       items.add(item);
     }
 
+    List<ResourceItem> displayItems = items;
+    if (items.size() == 1
+        && !items.get(0).isLeaf()
+        && items.get(0).children() != null
+        && !items.get(0).children().isEmpty()) {
+      displayItems = items.get(0).children();
+    }
+
     final String finalTitle = resultTitle;
+    final List<ResourceItem> finalItems = displayItems;
     mainHandler.post(
         () -> {
           if (destroyed.get() || generation != loadGeneration || !isAdded() || getView() == null) {
@@ -544,7 +558,7 @@ public class ResourceFragment extends Fragment
 
           selectedKeys.clear();
           allResourceList.clear();
-          allResourceList.addAll(items);
+          allResourceList.addAll(finalItems);
           screenKey = ResourceScreenStore.replace(screenKey, allResourceList);
 
           Bundle args = getArguments();
@@ -666,6 +680,17 @@ public class ResourceFragment extends Fragment
     refreshDownloadedKeysAsync();
     updateActionButtons();
     syncFilterButtons();
+    updateEmptyView();
+  }
+
+  private void updateEmptyView() {
+    if (resourceEmptyView == null) {
+      return;
+    }
+    boolean isLoading =
+        loadingProgress != null && loadingProgress.getVisibility() == View.VISIBLE;
+    resourceEmptyView.setVisibility(
+        !isLoading && resourceList.isEmpty() ? View.VISIBLE : View.GONE);
   }
 
   private boolean matchesCurrentFilter(ResourceItem item) {
@@ -696,6 +721,7 @@ public class ResourceFragment extends Fragment
           }
           inFlightLoad = null;
           loadingProgress.setVisibility(View.GONE);
+          updateEmptyView();
           String safeMessage =
               message == null || message.isBlank()
                   ? getString(R.string.resource_no_works_found)
@@ -716,6 +742,7 @@ public class ResourceFragment extends Fragment
           }
           inFlightLoad = null;
           loadingProgress.setVisibility(View.GONE);
+          updateEmptyView();
           Toast.makeText(getContext(), R.string.invalid_supported_link, Toast.LENGTH_SHORT).show();
         });
   }
@@ -728,6 +755,7 @@ public class ResourceFragment extends Fragment
           }
           inFlightLoad = null;
           loadingProgress.setVisibility(View.GONE);
+          updateEmptyView();
           Toast.makeText(getContext(), R.string.resource_no_works_found, Toast.LENGTH_SHORT).show();
         });
   }
@@ -744,6 +772,7 @@ public class ResourceFragment extends Fragment
           }
           inFlightLoad = null;
           loadingProgress.setVisibility(View.GONE);
+          updateEmptyView();
           boolean hasCookie = AppPrefs.hasConfiguredCookie(requireContext(), platform);
           String platformName =
               getString(
@@ -775,6 +804,7 @@ public class ResourceFragment extends Fragment
     }
 
     loadingProgress.setVisibility(View.VISIBLE);
+    updateEmptyView();
     final int generation = ++loadGeneration;
     exec.execute(
         () -> {
@@ -794,6 +824,7 @@ public class ResourceFragment extends Fragment
                       .map(ResourceEntity::toResourceItem)
                       .sorted(
                           Comparator.comparingInt(this::childDisplayPriority)
+                              .thenComparingInt(this::childSequenceOrder)
                               .thenComparing(
                                   Comparator.comparingLong(ResourceItem::createTime).reversed()))
                       .collect(Collectors.toList());
@@ -837,6 +868,14 @@ public class ResourceFragment extends Fragment
       return;
     }
     if (item.children() != null && !item.children().isEmpty()) {
+      if (!isFromHome()
+          && item.children().size() == 1
+          && item.children().get(0).isLeaf()
+          && !item.imagePost()
+          && shouldOpenPreview(item.children().get(0))) {
+        openPreview(item.children().get(0));
+        return;
+      }
       ((ResourceActivity) getActivity())
           .navigateToChildFragment(item.children(), item.text(), referrer, item.id());
       return;
@@ -870,7 +909,12 @@ public class ResourceFragment extends Fragment
     if (source == null || source.isBlank()) {
       return;
     }
-    boolean previewAsVideo = isVideoItem(item) || MediaSourceUtils.isLikelyVideoSource(source);
+    boolean isLiveItem = SourceKeyUtils.liveIndex(item.sourceKey()) >= 0;
+    boolean previewAsVideo =
+        isVideoItem(item)
+            || (!isLiveItem
+                && item.type() != CardType.PHOTO
+                && MediaSourceUtils.isLikelyVideoSource(source));
     String type = previewAsVideo ? "video" : "image";
     Intent intent =
         new Intent(requireContext(), PreviewActivity.class)
@@ -879,29 +923,65 @@ public class ResourceFragment extends Fragment
             .putExtra(PreviewActivity.EXTRA_SOURCE, source);
     if ("image".equals(type)) {
       ArrayList<String> imageSources = new ArrayList<>();
+      ArrayList<String> liveSources = new ArrayList<>();
       int initialIndex = 0;
       for (ResourceItem candidate : resourceList) {
         if (candidate == null || candidate.type() != CardType.PHOTO) {
           continue;
         }
-        String candidateSource = resolvePreviewSource(candidate);
+        String candidateSource = resolveStillPreviewSource(candidate);
         if (candidateSource == null || candidateSource.isBlank()) {
-          continue;
-        }
-        if (MediaSourceUtils.isLikelyVideoSource(candidateSource)) {
           continue;
         }
         if (candidate.key().equals(item.key())) {
           initialIndex = imageSources.size();
         }
         imageSources.add(candidateSource);
+        liveSources.add(resolveLivePreviewSource(candidate));
       }
       if (!imageSources.isEmpty()) {
+        intent.putExtra(PreviewActivity.EXTRA_SOURCE, imageSources.get(initialIndex));
         intent.putStringArrayListExtra(PreviewActivity.EXTRA_IMAGE_SOURCES, imageSources);
+        intent.putStringArrayListExtra(PreviewActivity.EXTRA_LIVE_SOURCES, liveSources);
         intent.putExtra(PreviewActivity.EXTRA_INITIAL_INDEX, initialIndex);
       }
     }
     startActivity(intent);
+  }
+
+  private String resolveStillPreviewSource(ResourceItem item) {
+    if (item == null) {
+      return "";
+    }
+    if (item.downloadPath() != null && !item.downloadPath().isBlank()) {
+      return item.downloadPath();
+    }
+    if (SourceKeyUtils.liveIndex(item.sourceKey()) >= 0
+        && item.thumbnailUrl() != null
+        && !item.thumbnailUrl().isBlank()) {
+      return item.thumbnailUrl();
+    }
+    String source = resolvePreviewSource(item);
+    if (!MediaSourceUtils.isLikelyVideoSource(source)) {
+      return source;
+    }
+    return item.thumbnailUrl() != null ? item.thumbnailUrl() : "";
+  }
+
+  private String resolveLivePreviewSource(ResourceItem item) {
+    if (item == null) {
+      return "";
+    }
+    if (item.downloadPath() != null && !item.downloadPath().isBlank()) {
+      return item.downloadPath();
+    }
+    if (SourceKeyUtils.liveIndex(item.sourceKey()) >= 0
+        && item.downloadUrls() != null
+        && !item.downloadUrls().isEmpty()) {
+      String candidate = item.downloadUrls().get(0);
+      return candidate == null ? "" : candidate.trim();
+    }
+    return "";
   }
 
   private String resolvePreviewSource(ResourceItem item) {
@@ -965,30 +1045,18 @@ public class ResourceFragment extends Fragment
 
   private List<ResourceItem> createVideoItems(
       AwemeProfile profile, String parentTitle, String storageDir) {
-    List<ResourceItem> videoItems = new ArrayList<>(2);
-    if (!profile.thumbnailUrl().isBlank()) {
-      videoItems.add(
-          createMediaItem(
-              profile,
-              getString(R.string.resource_video_cover_label, parentTitle),
-              CardType.PHOTO,
-              profile.thumbnailUrl(),
-              profile.awemeId() + "#cover",
-              List.of(profile.thumbnailUrl()),
-              storageDir));
+    if (profile.downloadUrls().isEmpty()) {
+      return List.of();
     }
-    if (!profile.downloadUrls().isEmpty()) {
-      videoItems.add(
-          createMediaItem(
-              profile,
-              parentTitle,
-              CardType.VIDEO,
-              profile.thumbnailUrl(),
-              profile.awemeId() + "#video",
-              profile.downloadUrls(),
-              storageDir));
-    }
-    return videoItems;
+    return List.of(
+        createMediaItem(
+            profile,
+            parentTitle,
+            CardType.VIDEO,
+            profile.thumbnailUrl(),
+            profile.awemeId() + "#video",
+            profile.downloadUrls(),
+            storageDir));
   }
 
   private List<ResourceItem> createPhotoItems(
@@ -1014,41 +1082,14 @@ public class ResourceFragment extends Fragment
         downloadUrls = List.of(thumbnailUrl);
       }
 
-      if (mediaType == MediaType.VIDEO) {
-        List<String> coverUrls = List.of();
-        if (thumbnailUrl != null && !thumbnailUrl.isBlank()) {
-          coverUrls = List.of(thumbnailUrl);
-        }
-
-        photoItems.add(
-            createMediaItem(
-                profile,
-                getString(R.string.resource_video_cover_label, photoDesc),
-                CardType.PHOTO,
-                thumbnailUrl,
-                photoSourceKey,
-                coverUrls,
-                storageDir));
-
-        photoItems.add(
-            createMediaItem(
-                profile,
-                photoDesc,
-                CardType.VIDEO,
-                thumbnailUrl,
-                liveSourceKey,
-                downloadUrls,
-                storageDir));
-        continue;
-      }
-
+      boolean livePhoto = mediaType == MediaType.VIDEO;
       photoItems.add(
           createMediaItem(
               profile,
               photoDesc,
               CardType.PHOTO,
               thumbnailUrl,
-              photoSourceKey,
+              livePhoto ? liveSourceKey : photoSourceKey,
               downloadUrls,
               storageDir));
     }
@@ -1073,54 +1114,6 @@ public class ResourceFragment extends Fragment
       String liveSourceKey = parentItem.sourceKey() + "#live:" + (i + 1);
       String thumbnail = parentItem.thumbnailUrl();
 
-      if (livePhoto) {
-        java.util.List<String> coverUrls = java.util.List.of();
-        if (thumbnail != null && !thumbnail.isBlank()) {
-          coverUrls = java.util.List.of(thumbnail);
-        }
-
-        photoItems.add(
-            new ResourceItem(
-                parentItem.platform(),
-                null,
-                -1L,
-                CardType.PHOTO.getIconResId(),
-                getString(R.string.resource_video_cover_label, photoDesc),
-                parentItem.authorNickname(),
-                CardType.PHOTO,
-                parentItem.createTime(),
-                0,
-                true,
-                thumbnail,
-                null,
-                photoSourceKey,
-                coverUrls,
-                true,
-                "",
-                storageDir));
-
-        photoItems.add(
-            new ResourceItem(
-                parentItem.platform(),
-                null,
-                -1L,
-                CardType.VIDEO.getIconResId(),
-                photoDesc,
-                parentItem.authorNickname(),
-                CardType.VIDEO,
-                parentItem.createTime(),
-                0,
-                true,
-                thumbnail,
-                null,
-                liveSourceKey,
-                java.util.List.of(photoUrl),
-                false,
-                "",
-                storageDir));
-        continue;
-      }
-
       photoItems.add(
           new ResourceItem(
               parentItem.platform(),
@@ -1133,9 +1126,9 @@ public class ResourceFragment extends Fragment
               parentItem.createTime(),
               0,
               true,
-              photoUrl,
+              livePhoto ? thumbnail : photoUrl,
               null,
-              photoSourceKey,
+              livePhoto ? liveSourceKey : photoSourceKey,
               java.util.List.of(photoUrl),
               true,
               "",
@@ -1410,7 +1403,15 @@ public class ResourceFragment extends Fragment
     if (actionBar != null) actionBar.setVisibility(View.VISIBLE);
     var selectableCount = getSelectableCount();
     long actuallySelected = getVisibleSelectedCount();
-    if (btnDownload != null) btnDownload.setEnabled(actuallySelected > 0);
+    if (btnDownload != null) {
+      btnDownload.setEnabled(actuallySelected > 0);
+      if (btnDownload instanceof android.widget.Button downloadButton) {
+        downloadButton.setText(
+            actuallySelected > 0
+                ? getString(R.string.download_with_count, actuallySelected)
+                : getString(R.string.download));
+      }
+    }
     if (btnToggleSelectAll != null && btnToggleSelectAll instanceof android.widget.Button) {
       btnToggleSelectAll.setEnabled(selectableCount > 0);
       ((android.widget.Button) btnToggleSelectAll)
@@ -1445,6 +1446,14 @@ public class ResourceFragment extends Fragment
       case ALBUM -> 2;
       case COLLECTION -> 3;
     };
+  }
+
+  private int childSequenceOrder(ResourceItem item) {
+    if (item == null) {
+      return Integer.MAX_VALUE;
+    }
+    int leafIndex = SourceKeyUtils.imageLeafIndex(item.sourceKey());
+    return leafIndex >= 0 ? leafIndex : Integer.MAX_VALUE;
   }
 
   private enum MediaFilter {

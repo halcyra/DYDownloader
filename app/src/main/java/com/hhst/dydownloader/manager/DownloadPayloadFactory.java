@@ -172,7 +172,10 @@ final class DownloadPayloadFactory {
     }
     int photoIndex = SourceKeyUtils.photoIndex(item.sourceKey());
     int liveIndex = SourceKeyUtils.liveIndex(item.sourceKey());
-    int targetIndex = photoIndex >= 0 ? photoIndex : liveIndex;
+    if (photoIndex < 0 && liveIndex < 0) {
+      return;
+    }
+    int targetIndex = covers.size() == 1 ? 0 : (photoIndex >= 0 ? photoIndex : liveIndex);
     if (targetIndex < 0 || targetIndex >= covers.size()) {
       return;
     }

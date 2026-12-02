@@ -119,6 +119,11 @@ public class MainActivity extends AppCompatActivity {
     dialog.setContentView(view);
 
     var urlInput = (TextInputEditText) view.findViewById(R.id.urlInput);
+    String clipboardText = getClipboardText();
+    if (looksLikeSupportedLink(clipboardText)) {
+      urlInput.setText(clipboardText);
+      urlInput.selectAll();
+    }
     view.findViewById(R.id.btnClear).setOnClickListener(v -> urlInput.setText(""));
 
     view.findViewById(R.id.btnPaste)

@@ -35,14 +35,14 @@
 
             <ImageView
                 android:id="@+id/cardTypeIcon"
-                android:layout_width="24dp"
-                android:layout_height="24dp"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
                 android:layout_gravity="top|start"
                 android:layout_margin="8dp"
                 android:background="@drawable/bg_type_icon"
                 android:contentDescription="@null"
                 android:importantForAccessibility="no"
-                android:padding="2dp"
+                android:padding="4dp"
                 app:tint="?attr/colorOnSurface" />
 
             <androidx.appcompat.widget.AppCompatImageButton
@@ -50,12 +50,15 @@
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:layout_gravity="top|end"
-                android:layout_margin="4dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                android:layout_marginTop="2dp"
+                android:layout_marginEnd="2dp"
+                android:background="@drawable/bg_card_more"
                 android:contentDescription="@string/action_more"
-                android:padding="8dp"
+                android:foreground="?attr/selectableItemBackgroundBorderless"
+                android:padding="11dp"
+                android:scaleType="fitCenter"
                 android:src="@drawable/ic_more_vert"
-                app:tint="@android:color/white" />
+                app:tint="?attr/colorOnSurface" />
 
             <TextView
                 android:id="@+id/cardProgressPercent"
@@ -63,11 +66,11 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="bottom|end"
                 android:layout_margin="8dp"
-                android:background="@drawable/bg_type_icon"
+                android:background="@drawable/bg_card_pill"
                 android:paddingStart="8dp"
-                android:paddingTop="2dp"
+                android:paddingTop="3dp"
                 android:paddingEnd="8dp"
-                android:paddingBottom="2dp"
+                android:paddingBottom="3dp"
                 android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
                 android:textColor="?attr/colorOnSurface"
                 android:visibility="gone" />
@@ -77,7 +80,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="bottom|end"
-                android:layout_margin="4dp"
+                android:layout_margin="2dp"
                 android:orientation="horizontal"
                 android:visibility="gone">
 
@@ -85,9 +88,11 @@
                     android:id="@+id/cardRetry"
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:background="@drawable/bg_card_more"
                     android:contentDescription="@string/retry"
-                    android:padding="8dp"
+                    android:foreground="?attr/selectableItemBackgroundBorderless"
+                    android:padding="11dp"
+                    android:scaleType="fitCenter"
                     android:src="@drawable/ic_retry"
                     app:tint="?attr/colorOnSurface" />
 
@@ -95,9 +100,11 @@
                     android:id="@+id/cardDelete"
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:background="@drawable/bg_card_more"
                     android:contentDescription="@string/action_delete"
-                    android:padding="8dp"
+                    android:foreground="?attr/selectableItemBackgroundBorderless"
+                    android:padding="11dp"
+                    android:scaleType="fitCenter"
                     android:src="@drawable/ic_delete"
                     app:tint="?attr/colorOnSurface" />
 
@@ -123,9 +130,8 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
-                android:lineSpacingExtra="-2dp"
                 android:maxLines="2"
-                android:minLines="1"
+                android:minLines="2"
                 android:textAlignment="textStart"
                 android:textColor="?attr/colorOnSurface"
                 android:textSize="13sp"

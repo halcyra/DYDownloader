@@ -158,22 +158,26 @@ public class CardAdapter extends RecyclerView.Adapter<CardAdapter.CardViewHolder
     }
     switch (card.state()) {
       case DONE -> {
+        holder.cardProgressOutline.setVisibility(View.GONE);
         progress.setFailed(false);
         progress.setProgress(1f);
         holder.cardProgressPercent.setVisibility(View.GONE);
         holder.cardFailReason.setVisibility(View.GONE);
       }
       case QUEUED -> {
+        holder.cardProgressOutline.setVisibility(View.VISIBLE);
         progress.setFailed(false);
         progress.setProgress(0f);
         showPercent(holder, context.getString(R.string.download_status_queued_short));
       }
       case DOWNLOADING -> {
+        holder.cardProgressOutline.setVisibility(View.VISIBLE);
         progress.setFailed(false);
         progress.setProgress(card.progress() / 100f);
         showPercent(holder, card.progress() + "%");
       }
       case FAILED -> {
+        holder.cardProgressOutline.setVisibility(View.VISIBLE);
         progress.setFailed(true);
         progress.setProgress(1f);
         holder.cardProgressPercent.setVisibility(View.GONE);

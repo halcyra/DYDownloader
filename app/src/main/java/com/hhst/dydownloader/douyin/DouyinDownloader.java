@@ -902,12 +902,14 @@ public final class DouyinDownloader {
       if (image == null || image.isNull()) {
         continue;
       }
-      String thumbnailUrl = pickImageThumbnailUrl(image).orElse("");
       Optional<String> livePhotoVideoUrl = pickLivePhotoVideoUrl(image);
       if (livePhotoVideoUrl.isPresent()) {
-        assets.add(new ImageAsset(thumbnailUrl, livePhotoVideoUrl.get(), MediaType.VIDEO));
+        String stillUrl =
+            pickImageDownloadUrl(image).or(() -> pickImageThumbnailUrl(image)).orElse("");
+        assets.add(new ImageAsset(stillUrl, livePhotoVideoUrl.get(), MediaType.VIDEO));
         continue;
       }
+      String thumbnailUrl = pickImageThumbnailUrl(image).orElse("");
 
       Optional<String> imageUrl = pickImageDownloadUrl(image);
       if (imageUrl.isPresent()) {

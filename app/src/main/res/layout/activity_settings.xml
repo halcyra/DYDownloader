@@ -28,7 +28,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:paddingVertical="8dp">
 
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/layoutLanguage"
@@ -37,6 +37,8 @@
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
+                android:minHeight="60dp"
+                android:paddingHorizontal="16dp"
                 android:paddingVertical="12dp">
 
                 <ImageView
@@ -55,6 +57,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="16dp"
+                    android:layout_marginEnd="12dp"
                     android:text="@string/language"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
                     app:layout_constraintBottom_toBottomOf="parent"
@@ -77,7 +80,8 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:layout_marginVertical="8dp"
+                android:layout_marginStart="56dp"
+                android:layout_marginEnd="16dp"
                 android:background="?attr/colorSurfaceVariant" />
 
             <androidx.constraintlayout.widget.ConstraintLayout
@@ -87,6 +91,8 @@
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
+                android:minHeight="60dp"
+                android:paddingHorizontal="16dp"
                 android:paddingVertical="12dp">
 
                 <ImageView
@@ -143,7 +149,8 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:layout_marginVertical="8dp"
+                android:layout_marginStart="56dp"
+                android:layout_marginEnd="16dp"
                 android:background="?attr/colorSurfaceVariant" />
 
             <androidx.constraintlayout.widget.ConstraintLayout
@@ -153,6 +160,8 @@
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
+                android:minHeight="60dp"
+                android:paddingHorizontal="16dp"
                 android:paddingVertical="12dp">
 
                 <ImageView
@@ -170,7 +179,6 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="16dp"
-                    android:layout_marginEnd="16dp"
                     android:orientation="vertical"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"
@@ -200,7 +208,8 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:layout_marginVertical="8dp"
+                android:layout_marginStart="56dp"
+                android:layout_marginEnd="16dp"
                 android:background="?attr/colorSurfaceVariant" />
 
             <androidx.constraintlayout.widget.ConstraintLayout
@@ -210,6 +219,8 @@
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
+                android:minHeight="60dp"
+                android:paddingHorizontal="16dp"
                 android:paddingVertical="12dp">
 
                 <ImageView
@@ -228,6 +239,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="16dp"
+                    android:layout_marginEnd="12dp"
                     android:text="@string/clear_cache"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
                     app:layout_constraintBottom_toBottomOf="parent"
@@ -250,25 +262,30 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:layout_marginVertical="8dp"
+                android:layout_marginStart="56dp"
+                android:layout_marginEnd="16dp"
                 android:background="?attr/colorSurfaceVariant" />
 
-            <LinearLayout
+            <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/layoutCookies"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="?attr/selectableItemBackground"
                 android:clickable="true"
                 android:focusable="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
+                android:minHeight="60dp"
+                android:paddingHorizontal="16dp"
                 android:paddingVertical="12dp">
 
                 <ImageView
+                    android:id="@+id/cookiesIcon"
                     android:layout_width="24dp"
                     android:layout_height="24dp"
                     android:contentDescription="@null"
                     android:src="@drawable/ic_cookies"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent"
                     app:tint="?attr/colorPrimary" />
 
                 <TextView
@@ -276,9 +293,13 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="16dp"
-                    android:layout_weight="1"
+                    android:layout_marginEnd="12dp"
                     android:text="@string/cookies"
-                    android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
+                    android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toStartOf="@id/cookieStatus"
+                    app:layout_constraintStart_toEndOf="@id/cookiesIcon"
+                    app:layout_constraintTop_toTopOf="parent" />
 
                 <TextView
                     android:id="@+id/cookieStatus"
@@ -286,9 +307,11 @@
                     android:layout_height="wrap_content"
                     android:text="@string/settings_status_unset"
                     android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    app:layout_constraintBaseline_toBaselineOf="@id/cookiesTitle"
+                    app:layout_constraintEnd_toEndOf="parent" />
 
-            </LinearLayout>
+            </androidx.constraintlayout.widget.ConstraintLayout>
 
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>

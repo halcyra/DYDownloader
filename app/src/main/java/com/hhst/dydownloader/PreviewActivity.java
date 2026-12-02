@@ -1,14 +1,20 @@
 package com.hhst.dydownloader;
 
+import android.graphics.SurfaceTexture;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.view.GestureDetector;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
@@ -21,29 +27,46 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
+import com.google.android.material.color.MaterialColors;
+import com.hhst.dydownloader.util.MotionPhotoWriter;
 import com.hhst.dydownloader.util.StorageReferenceUtils;
 import com.hhst.dydownloader.widget.AspectRatioVideoView;
 import com.squareup.picasso.Picasso;
 import io.getstream.photoview.PhotoView;
 import java.io.File;
+import java.io.FileInputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class PreviewActivity extends AppCompatActivity {
   public static final String EXTRA_TITLE = "title";
   public static final String EXTRA_TYPE = "type";
   public static final String EXTRA_SOURCE = "source";
   public static final String EXTRA_IMAGE_SOURCES = "image_sources";
+  public static final String EXTRA_LIVE_SOURCES = "live_sources";
   public static final String EXTRA_INITIAL_INDEX = "initial_index";
   private static final long CONTROLS_AUTO_HIDE_DELAY_MS = 2400L;
   private static final int SEEK_INTERVAL_MS = 5_000;
   private final Handler progressHandler = new Handler(Looper.getMainLooper());
+  private final ExecutorService probeExecutor = Executors.newSingleThreadExecutor();
+  private final Map<Integer, MotionPhotoWriter.Mp4Range> localRangeCache = new HashMap<>();
   private Runnable progressRunnable;
   private Runnable hideControlsRunnable;
   private AspectRatioVideoView videoView;
+  private ViewPager2 imagePager;
   private AppCompatImageButton closeButton;
   private AppCompatImageButton playPauseButton;
   private View controls;
+  private View topPills;
+  private TextView pageCounterView;
+  private View liveBadge;
+  private ImageView liveBadgeIcon;
+  private TextView liveBadgeText;
   private AppCompatSeekBar progressBar;
   private TextView currentTimeView;
   private int videoDuration;
@@ -52,6 +75,15 @@ public class PreviewActivity extends AppCompatActivity {
   private boolean videoPrepared;
   private boolean resumePlaybackOnResume;
   private int lastPlaybackPosition;
+
+  private List<String> imageSourcesList = List.of();
+  private List<String> liveSourcesList = List.of();
+  private MediaPlayer motionPlayer;
+  private Surface motionSurface;
+  private int activeMotionPosition = -1;
+  private int currentPageIndex = 0;
+  private boolean motionPlaying = false;
+  private int motionProbeGeneration = 0;
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
@@ -64,22 +96,28 @@ public class PreviewActivity extends AppCompatActivity {
     String source = getIntent().getStringExtra(EXTRA_SOURCE);
 
     View root = findViewById(R.id.previewRoot);
-    ViewPager2 imagePager = findViewById(R.id.previewImagePager);
+    imagePager = findViewById(R.id.previewImagePager);
     videoView = findViewById(R.id.previewVideo);
     closeButton = findViewById(R.id.previewClose);
     playPauseButton = findViewById(R.id.previewPlayPause);
     AppCompatImageButton rewindButton = findViewById(R.id.previewRewind);
     AppCompatImageButton forwardButton = findViewById(R.id.previewForward);
     controls = findViewById(R.id.previewControls);
+    topPills = findViewById(R.id.previewTopPills);
+    pageCounterView = findViewById(R.id.previewPageCounter);
+    liveBadge = findViewById(R.id.previewLiveBadge);
+    liveBadgeIcon = findViewById(R.id.previewLiveBadgeIcon);
+    liveBadgeText = findViewById(R.id.previewLiveBadgeText);
     progressBar = findViewById(R.id.previewProgressBar);
     currentTimeView = findViewById(R.id.previewCurrentTime);
     TextView durationTime = findViewById(R.id.previewDuration);
 
-    setupInsets(root, closeButton, controls);
+    setupInsets(root, closeButton, topPills, controls);
     closeButton.setOnClickListener(v -> finish());
 
     if ("video".equals(type)) {
       imagePager.setVisibility(View.GONE);
+      topPills.setVisibility(View.GONE);
       videoView.setVisibility(View.VISIBLE);
       controls.setVisibility(View.VISIBLE);
       closeButton.setVisibility(View.VISIBLE);
@@ -206,24 +244,341 @@ public class PreviewActivity extends AppCompatActivity {
       controls.setVisibility(View.GONE);
       closeButton.setVisibility(View.VISIBLE);
       ArrayList<String> imageSources = getIntent().getStringArrayListExtra(EXTRA_IMAGE_SOURCES);
+      ArrayList<String> liveSources = getIntent().getStringArrayListExtra(EXTRA_LIVE_SOURCES);
       List<String> sources = new ArrayList<>();
+      List<String> lives = new ArrayList<>();
       if (imageSources != null) {
-        for (String candidate : imageSources) {
+        for (int i = 0; i < imageSources.size(); i++) {
+          String candidate = imageSources.get(i);
           if (candidate != null && !candidate.isBlank()) {
             sources.add(candidate);
+            String live =
+                liveSources != null && i < liveSources.size() && liveSources.get(i) != null
+                    ? liveSources.get(i).trim()
+                    : "";
+            lives.add(live);
           }
         }
       }
       if (sources.isEmpty() && source != null && !source.isBlank()) {
         sources.add(source);
+        lives.add("");
       }
       if (sources.isEmpty()) {
         sources.add("");
+        lives.add("");
       }
-      imagePager.setAdapter(new ImagePagerAdapter(sources));
-      int initialIndex = getIntent().getIntExtra(EXTRA_INITIAL_INDEX, 0);
-      imagePager.setCurrentItem(Math.max(0, Math.min(initialIndex, sources.size() - 1)), false);
+      imageSourcesList = List.copyOf(sources);
+      liveSourcesList = List.copyOf(lives);
+
+      imagePager.setAdapter(new ImagePagerAdapter(imageSourcesList));
+      int initialIndex =
+          Math.max(0, Math.min(getIntent().getIntExtra(EXTRA_INITIAL_INDEX, 0), sources.size() - 1));
+      currentPageIndex = initialIndex;
+      imagePager.setCurrentItem(initialIndex, false);
+      imagePager.registerOnPageChangeCallback(
+          new ViewPager2.OnPageChangeCallback() {
+            @Override
+            public void onPageSelected(int position) {
+              if (position != activeMotionPosition) {
+                stopMotionPlayback();
+              }
+              currentPageIndex = position;
+              updateGalleryOverlayForPage(position);
+            }
+          });
+      liveBadge.setOnClickListener(v -> toggleMotionPlayback(currentPageIndex));
+      updateGalleryOverlayForPage(initialIndex);
     }
+  }
+
+  private void updateGalleryOverlayForPage(int position) {
+    if (topPills == null || pageCounterView == null || liveBadge == null) {
+      return;
+    }
+    int total = imageSourcesList.size();
+    boolean showCounter = total > 1;
+    if (showCounter) {
+      pageCounterView.setText(String.format(Locale.ROOT, "%d / %d", position + 1, total));
+      pageCounterView.setVisibility(View.VISIBLE);
+    } else {
+      pageCounterView.setVisibility(View.GONE);
+    }
+
+    if (liveBadge.getLayoutParams() instanceof ViewGroup.MarginLayoutParams badgeLp) {
+      badgeLp.leftMargin = showCounter ? dpToPx(8) : 0;
+      liveBadge.setLayoutParams(badgeLp);
+    }
+
+    liveBadge.setVisibility(View.GONE);
+    updateLiveBadgeStyle(false);
+
+    final int probeGen = ++motionProbeGeneration;
+    String liveCandidate = position >= 0 && position < liveSourcesList.size() ? liveSourcesList.get(position) : "";
+    String imageCandidate = position >= 0 && position < imageSourcesList.size() ? imageSourcesList.get(position) : "";
+
+    if (looksLikeRemote(liveCandidate)) {
+      liveBadge.setVisibility(View.VISIBLE);
+      topPills.setVisibility(View.VISIBLE);
+      return;
+    }
+
+    String localPath = !liveCandidate.isBlank() ? liveCandidate : (!looksLikeRemote(imageCandidate) ? imageCandidate : "");
+    if (localPath.isBlank()) {
+      topPills.setVisibility(showCounter ? View.VISIBLE : View.GONE);
+      return;
+    }
+
+    if (localRangeCache.containsKey(position)) {
+      boolean hasMotion = localRangeCache.get(position) != null;
+      liveBadge.setVisibility(hasMotion ? View.VISIBLE : View.GONE);
+      topPills.setVisibility(showCounter || hasMotion ? View.VISIBLE : View.GONE);
+      return;
+    }
+
+    topPills.setVisibility(showCounter ? View.VISIBLE : View.GONE);
+    probeExecutor.execute(
+        () -> {
+          MotionPhotoWriter.Mp4Range range = resolveLocalMp4Range(localPath);
+          progressHandler.post(
+              () -> {
+                if (isDestroyed() || isFinishing()) {
+                  return;
+                }
+                localRangeCache.put(position, range);
+                if (probeGen != motionProbeGeneration || currentPageIndex != position) {
+                  return;
+                }
+                boolean hasMotion = range != null;
+                liveBadge.setVisibility(hasMotion ? View.VISIBLE : View.GONE);
+                topPills.setVisibility(showCounter || hasMotion ? View.VISIBLE : View.GONE);
+              });
+        });
+  }
+
+  private MotionPhotoWriter.Mp4Range resolveLocalMp4Range(String reference) {
+    if (reference == null || reference.isBlank() || looksLikeRemote(reference)) {
+      return null;
+    }
+    if (StorageReferenceUtils.isContentReference(reference)) {
+      try (ParcelFileDescriptor pfd =
+          getContentResolver().openFileDescriptor(Uri.parse(reference), "r")) {
+        if (pfd == null) {
+          return null;
+        }
+        return MotionPhotoWriter.findEmbeddedMp4Range(pfd.getFileDescriptor(), pfd.getStatSize());
+      } catch (Exception ignored) {
+        return null;
+      }
+    }
+    return MotionPhotoWriter.findEmbeddedMp4Range(new File(reference));
+  }
+
+  private void toggleMotionPlayback(int position) {
+    if (motionPlaying && activeMotionPosition == position) {
+      stopMotionPlayback();
+      return;
+    }
+    startMotionPlayback(position);
+  }
+
+  private void startMotionPlayback(int position) {
+    if (position < 0 || position >= imageSourcesList.size()) {
+      return;
+    }
+    String liveCandidate = position < liveSourcesList.size() ? liveSourcesList.get(position) : "";
+    String imageCandidate = imageSourcesList.get(position);
+    boolean isRemote = looksLikeRemote(liveCandidate);
+    MotionPhotoWriter.Mp4Range range = isRemote ? null : localRangeCache.get(position);
+    if (!isRemote && range == null) {
+      String localPath = !liveCandidate.isBlank() ? liveCandidate : imageCandidate;
+      range = resolveLocalMp4Range(localPath);
+      if (range != null) {
+        localRangeCache.put(position, range);
+      }
+    }
+    if (!isRemote && range == null) {
+      return;
+    }
+
+    ImagePagerAdapter.ImagePageViewHolder holder = findPageViewHolder(position);
+    if (holder == null) {
+      return;
+    }
+
+    stopMotionPlayback();
+    activeMotionPosition = position;
+    motionPlaying = true;
+    updateLiveBadgeStyle(true);
+
+    TextureView textureView = holder.motionView;
+    textureView.setAlpha(0f);
+    textureView.setVisibility(View.VISIBLE);
+
+    final String sourceRef = isRemote ? liveCandidate : (!liveCandidate.isBlank() ? liveCandidate : imageCandidate);
+    final MotionPhotoWriter.Mp4Range finalRange = range;
+
+    if (textureView.isAvailable()) {
+      prepareMotionMediaPlayer(holder, textureView.getSurfaceTexture(), isRemote, sourceRef, finalRange);
+    } else {
+      textureView.setSurfaceTextureListener(
+          new TextureView.SurfaceTextureListener() {
+            @Override
+            public void onSurfaceTextureAvailable(
+                @NonNull SurfaceTexture surface, int width, int height) {
+              if (motionPlaying && activeMotionPosition == position) {
+                prepareMotionMediaPlayer(holder, surface, isRemote, sourceRef, finalRange);
+              }
+            }
+
+            @Override
+            public void onSurfaceTextureSizeChanged(
+                @NonNull SurfaceTexture surface, int width, int height) {}
+
+            @Override
+            public boolean onSurfaceTextureDestroyed(@NonNull SurfaceTexture surface) {
+              if (activeMotionPosition == position) {
+                stopMotionPlayback();
+              }
+              return true;
+            }
+
+            @Override
+            public void onSurfaceTextureUpdated(@NonNull SurfaceTexture surface) {}
+          });
+    }
+  }
+
+  private void prepareMotionMediaPlayer(
+      ImagePagerAdapter.ImagePageViewHolder holder,
+      SurfaceTexture surfaceTexture,
+      boolean isRemote,
+      String sourceRef,
+      MotionPhotoWriter.Mp4Range range) {
+    releaseMotionPlayer();
+    try {
+      MediaPlayer player = new MediaPlayer();
+      motionPlayer = player;
+      motionSurface = new Surface(surfaceTexture);
+      player.setSurface(motionSurface);
+      player.setLooping(true);
+      if (isRemote) {
+        player.setDataSource(this, Uri.parse(sourceRef));
+      } else if (StorageReferenceUtils.isContentReference(sourceRef)) {
+        try (ParcelFileDescriptor pfd =
+            getContentResolver().openFileDescriptor(Uri.parse(sourceRef), "r")) {
+          if (pfd == null) {
+            stopMotionPlayback();
+            return;
+          }
+          player.setDataSource(pfd.getFileDescriptor(), range.offset(), range.length());
+        }
+      } else {
+        try (FileInputStream fis = new FileInputStream(sourceRef)) {
+          player.setDataSource(fis.getFD(), range.offset(), range.length());
+        }
+      }
+      player.setOnVideoSizeChangedListener(
+          (mp, width, height) -> fitTextureViewToContainer(holder.motionView, holder.itemView, width, height));
+      player.setOnPreparedListener(
+          mp -> {
+            if (!motionPlaying || motionPlayer != mp) {
+              return;
+            }
+            fitTextureViewToContainer(
+                holder.motionView, holder.itemView, mp.getVideoWidth(), mp.getVideoHeight());
+            mp.start();
+            holder.motionView.animate().alpha(1f).setDuration(150L).start();
+          });
+      player.setOnErrorListener(
+          (mp, what, extra) -> {
+            stopMotionPlayback();
+            return true;
+          });
+      player.prepareAsync();
+    } catch (Exception ignored) {
+      stopMotionPlayback();
+    }
+  }
+
+  private void fitTextureViewToContainer(
+      TextureView textureView, View container, int videoWidth, int videoHeight) {
+    if (textureView == null || container == null || videoWidth <= 0 || videoHeight <= 0) {
+      return;
+    }
+    int containerWidth = container.getWidth();
+    int containerHeight = container.getHeight();
+    if (containerWidth <= 0 || containerHeight <= 0) {
+      return;
+    }
+    float scale =
+        Math.min((float) containerWidth / videoWidth, (float) containerHeight / videoHeight);
+    int targetWidth = Math.max(1, Math.round(videoWidth * scale));
+    int targetHeight = Math.max(1, Math.round(videoHeight * scale));
+    ViewGroup.LayoutParams lp = textureView.getLayoutParams();
+    if (lp.width != targetWidth || lp.height != targetHeight) {
+      lp.width = targetWidth;
+      lp.height = targetHeight;
+      textureView.setLayoutParams(lp);
+    }
+  }
+
+  private void stopMotionPlayback() {
+    int prevPos = activeMotionPosition;
+    motionPlaying = false;
+    activeMotionPosition = -1;
+    releaseMotionPlayer();
+    if (prevPos >= 0) {
+      ImagePagerAdapter.ImagePageViewHolder holder = findPageViewHolder(prevPos);
+      if (holder != null) {
+        holder.motionView.animate().cancel();
+        holder.motionView.setVisibility(View.GONE);
+        holder.motionView.setAlpha(1f);
+      }
+    }
+    updateLiveBadgeStyle(false);
+  }
+
+  private void releaseMotionPlayer() {
+    if (motionPlayer != null) {
+      try {
+        motionPlayer.reset();
+        motionPlayer.release();
+      } catch (Exception ignored) {
+      }
+      motionPlayer = null;
+    }
+    if (motionSurface != null) {
+      motionSurface.release();
+      motionSurface = null;
+    }
+  }
+
+  private ImagePagerAdapter.ImagePageViewHolder findPageViewHolder(int position) {
+    if (imagePager == null || imagePager.getChildCount() == 0) {
+      return null;
+    }
+    View child = imagePager.getChildAt(0);
+    if (child instanceof RecyclerView rv) {
+      RecyclerView.ViewHolder holder = rv.findViewHolderForAdapterPosition(position);
+      if (holder instanceof ImagePagerAdapter.ImagePageViewHolder pageHolder) {
+        return pageHolder;
+      }
+    }
+    return null;
+  }
+
+  private void updateLiveBadgeStyle(boolean playing) {
+    if (liveBadgeIcon == null || liveBadgeText == null) {
+      return;
+    }
+    int activeColor =
+        playing
+            ? MaterialColors.getColor(
+                liveBadgeIcon, androidx.appcompat.R.attr.colorPrimary, 0xFF80CBC4)
+            : android.graphics.Color.WHITE;
+    liveBadgeIcon.setColorFilter(activeColor);
+    liveBadgeText.setTextColor(activeColor);
   }
 
   private void applyImmersiveMode() {
@@ -239,7 +594,7 @@ public class PreviewActivity extends AppCompatActivity {
     controller.hide(WindowInsetsCompat.Type.systemBars());
   }
 
-  private void setupInsets(View root, View closeButton, View controls) {
+  private void setupInsets(View root, View closeButton, View topPills, View controls) {
     if (root == null) {
       return;
     }
@@ -255,6 +610,13 @@ public class PreviewActivity extends AppCompatActivity {
             closeLp.topMargin = safeInsets.top + dpToPx(12);
             closeLp.rightMargin = safeInsets.right + dpToPx(12);
             closeButton.setLayoutParams(closeLp);
+          }
+
+          if (topPills != null
+              && topPills.getLayoutParams() instanceof ViewGroup.MarginLayoutParams pillsLp) {
+            pillsLp.topMargin = safeInsets.top + dpToPx(18);
+            pillsLp.leftMargin = safeInsets.left + dpToPx(12);
+            topPills.setLayoutParams(pillsLp);
           }
 
           if (controls != null
@@ -361,7 +723,7 @@ public class PreviewActivity extends AppCompatActivity {
   }
 
   private boolean looksLikeRemote(String source) {
-    return source.startsWith("http://") || source.startsWith("https://");
+    return source != null && (source.startsWith("http://") || source.startsWith("https://"));
   }
 
   private void startVideoPlaybackIfNeeded() {
@@ -431,7 +793,7 @@ public class PreviewActivity extends AppCompatActivity {
     int totalSeconds = Math.max(0, millis / 1000);
     int minutes = totalSeconds / 60;
     int seconds = totalSeconds % 60;
-    return String.format(java.util.Locale.getDefault(), "%02d:%02d", minutes, seconds);
+    return String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds);
   }
 
   @Override
@@ -444,6 +806,7 @@ public class PreviewActivity extends AppCompatActivity {
   @Override
   protected void onPause() {
     pauseVideoPlaybackForLifecycle();
+    stopMotionPlayback();
     super.onPause();
   }
 
@@ -466,6 +829,8 @@ public class PreviewActivity extends AppCompatActivity {
   protected void onDestroy() {
     cancelControlsAutoHide();
     stopProgressUpdates();
+    stopMotionPlayback();
+    probeExecutor.shutdownNow();
     if (videoView != null) {
       videoView.stopPlayback();
     }
@@ -491,6 +856,7 @@ public class PreviewActivity extends AppCompatActivity {
 
     @Override
     public void onBindViewHolder(@NonNull ImagePageViewHolder holder, int position) {
+      holder.motionView.setVisibility(View.GONE);
       String itemSource = sources.get(position);
       if (itemSource == null || itemSource.isBlank()) {
         holder.imageView.setImageResource(R.drawable.ic_placeholder);
@@ -521,11 +887,23 @@ public class PreviewActivity extends AppCompatActivity {
 
     final class ImagePageViewHolder extends RecyclerView.ViewHolder {
       final PhotoView imageView;
+      final TextureView motionView;
 
       private ImagePageViewHolder(@NonNull View itemView) {
         super(itemView);
         imageView = itemView.findViewById(R.id.previewPageImage);
+        motionView = itemView.findViewById(R.id.previewPageMotion);
         imageView.setOnViewTapListener((view, x, y) -> finish());
+        imageView.setOnLongClickListener(
+            v -> {
+              int pos = getBindingAdapterPosition();
+              if (pos != RecyclerView.NO_POSITION) {
+                toggleMotionPlayback(pos);
+                return true;
+              }
+              return false;
+            });
+        motionView.setOnClickListener(v -> stopMotionPlayback());
       }
     }
   }

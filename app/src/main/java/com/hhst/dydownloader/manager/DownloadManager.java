@@ -1,6 +1,8 @@
 package com.hhst.dydownloader.manager;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.media.MediaMetadataRetriever;
 import android.util.Log;
 import com.hhst.dydownloader.AppPrefs;
 import com.hhst.dydownloader.R;
@@ -14,8 +16,10 @@ import com.hhst.dydownloader.downloader.PlatformRequestContexts;
 import com.hhst.dydownloader.model.CardType;
 import com.hhst.dydownloader.model.Platform;
 import com.hhst.dydownloader.model.ResourceItem;
+import com.hhst.dydownloader.util.MotionPhotoWriter;
 import com.hhst.dydownloader.util.StoragePathUtils;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -175,15 +179,24 @@ public class DownloadManager {
       String url = urls.get(i);
       int index = i;
       MediaType mediaType = payload.mediaTypeAt(i);
-      String extension = mediaType == MediaType.VIDEO ? ".mp4" : ".jpg";
-      HttpDownloader.ExpectedContent expectedContent =
-          mediaType == MediaType.VIDEO
-              ? HttpDownloader.ExpectedContent.VIDEO
-              : HttpDownloader.ExpectedContent.IMAGE;
+      if (mediaType == MediaType.VIDEO) {
+        assets.add(
+            downloadMotionPhoto(
+                httpDownloader,
+                tempDownloadDir,
+                relativeDir,
+                baseName,
+                index,
+                total,
+                url,
+                payload.coverUrlAt(i),
+                task));
+        continue;
+      }
       File out =
           new File(
               tempDownloadDir,
-              baseName + "_" + String.format(Locale.ROOT, "%02d", i + 1) + extension);
+              baseName + "_" + String.format(Locale.ROOT, "%02d", i + 1) + ".jpg");
       httpDownloader.download(
           url,
           out,
@@ -191,29 +204,110 @@ public class DownloadManager {
             int overall = (int) (((index * 100.0) + p) / total);
             updateProgress(task, overall);
           },
-          expectedContent);
+          HttpDownloader.ExpectedContent.IMAGE);
       String mediaReference =
-          downloadStorage.storeDownloadedFile(
-              out,
-              relativeDir,
-              out.getName(),
-              mediaType == MediaType.VIDEO ? "video/mp4" : "image/jpeg");
-      String coverReference = "";
-      if (mediaType == MediaType.VIDEO) {
-        coverReference =
-            downloadCoverFile(
-                httpDownloader,
-                tempDownloadDir,
-                relativeDir,
-                baseName,
-                String.format(Locale.ROOT, "%02d", i + 1),
-                payload.coverUrlAt(i),
-                task);
-      }
-      assets.add(new DownloadedAsset(mediaType, mediaReference, coverReference));
+          downloadStorage.storeDownloadedFile(out, relativeDir, out.getName(), "image/jpeg");
+      assets.add(new DownloadedAsset(MediaType.IMAGE, mediaReference, false));
     }
 
     return assets;
+  }
+
+  private DownloadedAsset downloadMotionPhoto(
+      HttpDownloader httpDownloader,
+      File tempDownloadDir,
+      String relativeDir,
+      String baseName,
+      int index,
+      int total,
+      String videoUrl,
+      String coverUrl,
+      DownloadTask task)
+      throws IOException {
+    String indexToken = String.format(Locale.ROOT, "%02d", index + 1);
+    File videoOut = new File(tempDownloadDir, baseName + "_" + indexToken + "_motion.mp4");
+    File stillOut = new File(tempDownloadDir, baseName + "_" + indexToken + "_still.tmp");
+    File motionOut = new File(tempDownloadDir, baseName + "_" + indexToken + ".jpg");
+    try {
+      httpDownloader.download(
+          videoUrl,
+          videoOut,
+          (p, downloaded, tot) -> {
+            int overall = (int) (((index * 100.0) + (p * 0.8)) / total);
+            updateProgress(task, overall);
+          },
+          HttpDownloader.ExpectedContent.VIDEO);
+      DownloadQueue.requireActive(task);
+      if (coverUrl != null && !coverUrl.isBlank()) {
+        try {
+          httpDownloader.download(
+              coverUrl,
+              stillOut,
+              (p, downloaded, tot) -> {
+                int overall = (int) (((index * 100.0) + 80.0 + (p * 0.15)) / total);
+                updateProgress(task, overall);
+              },
+              HttpDownloader.ExpectedContent.IMAGE);
+        } catch (IOException ignored) {
+          deleteQuietly(stillOut);
+        }
+      }
+      DownloadQueue.requireActive(task);
+      if (!stillOut.isFile() || stillOut.length() == 0L) {
+        extractVideoFrameAsJpeg(videoOut, stillOut);
+      }
+      if (stillOut.isFile() && stillOut.length() > 0L) {
+        MotionPhotoWriter.write(stillOut, videoOut, motionOut);
+        updateProgress(task, (int) (((index + 1) * 100.0) / total));
+        String mediaReference =
+            downloadStorage.storeDownloadedFile(
+                motionOut, relativeDir, motionOut.getName(), "image/jpeg");
+        return new DownloadedAsset(MediaType.IMAGE, mediaReference, true);
+      }
+      File fallbackOut = new File(tempDownloadDir, baseName + "_" + indexToken + ".mp4");
+      if (!videoOut.renameTo(fallbackOut)) {
+        fallbackOut = videoOut;
+      }
+      String mediaReference =
+          downloadStorage.storeDownloadedFile(
+              fallbackOut, relativeDir, fallbackOut.getName(), "video/mp4");
+      return new DownloadedAsset(MediaType.VIDEO, mediaReference, false);
+    } finally {
+      deleteQuietly(videoOut);
+      deleteQuietly(stillOut);
+      deleteQuietly(motionOut);
+    }
+  }
+
+  private void extractVideoFrameAsJpeg(File videoFile, File outputFile) {
+    MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+    Bitmap frame = null;
+    try {
+      retriever.setDataSource(videoFile.getAbsolutePath());
+      frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+      if (frame == null) {
+        return;
+      }
+      try (FileOutputStream out = new FileOutputStream(outputFile)) {
+        frame.compress(Bitmap.CompressFormat.JPEG, 95, out);
+      }
+    } catch (Exception ignored) {
+      deleteQuietly(outputFile);
+    } finally {
+      if (frame != null) {
+        frame.recycle();
+      }
+      try {
+        retriever.release();
+      } catch (Exception ignored) {
+      }
+    }
+  }
+
+  private static void deleteQuietly(File file) {
+    if (file != null && file.exists()) {
+      file.delete();
+    }
   }
 
   private List<DownloadedAsset> downloadVideo(
@@ -240,16 +334,7 @@ public class DownloadManager {
             HttpDownloader.ExpectedContent.VIDEO);
         String mediaReference =
             downloadStorage.storeDownloadedFile(out, relativeDir, out.getName(), "video/mp4");
-        String coverReference =
-            downloadCoverFile(
-                httpDownloader,
-                tempDownloadDir,
-                relativeDir,
-                baseName,
-                "01",
-                payload.coverUrlAt(0),
-                task);
-        return List.of(new DownloadedAsset(MediaType.VIDEO, mediaReference, coverReference));
+        return List.of(new DownloadedAsset(MediaType.VIDEO, mediaReference, false));
       } catch (IOException e) {
         last = e;
       }
@@ -258,31 +343,6 @@ public class DownloadManager {
       throw last;
     }
     throw new IOException("All video candidates failed");
-  }
-
-  private String downloadCoverFile(
-      HttpDownloader httpDownloader,
-      File tempDownloadDir,
-      String relativeDir,
-      String baseName,
-      String indexToken,
-      String coverUrl,
-      DownloadTask task) {
-    DownloadQueue.requireActive(task);
-    if (coverUrl == null || coverUrl.isBlank()) {
-      return "";
-    }
-    File out = new File(tempDownloadDir, baseName + "_" + indexToken + "_cover.jpg");
-    try {
-      httpDownloader.download(
-          coverUrl,
-          out,
-          (p, downloaded, total) -> DownloadQueue.requireActive(task),
-          HttpDownloader.ExpectedContent.IMAGE);
-      return downloadStorage.storeDownloadedFile(out, relativeDir, out.getName(), "image/jpeg");
-    } catch (IOException ignored) {
-      return "";
-    }
   }
 
   static String resolveAuthorNickname(AwemeProfile profile, ResourceItem item) {
@@ -417,7 +477,6 @@ public class DownloadManager {
           }
 
           if (isSingleImageLeaf) {
-            MediaType leafType = isSingleLiveLeaf ? MediaType.VIDEO : MediaType.IMAGE;
             DownloadedAsset primaryAsset = assets.get(0);
             upsertSingleImageChild(
                 rootId,
@@ -425,25 +484,8 @@ public class DownloadManager {
                 item.sourceKey(),
                 thumb,
                 primaryAsset.mediaReference(),
-                leafType,
+                primaryAsset.mediaType(),
                 now);
-            if (isSingleLiveLeaf && !primaryAsset.coverReference().isBlank()) {
-              int liveIndex = Math.max(0, SourceKeyUtils.liveIndex(item.sourceKey()));
-              String coverSourceKey =
-                  normalizedSourceKey.isBlank()
-                      ? ""
-                      : normalizedSourceKey + "#photo:" + (liveIndex + 1);
-              if (!coverSourceKey.isBlank()) {
-                upsertSingleImageChild(
-                    rootId,
-                    platform,
-                    coverSourceKey,
-                    thumb,
-                    primaryAsset.coverReference(),
-                    MediaType.IMAGE,
-                    now);
-              }
-            }
           } else if (isVideoCoverLeaf) {
             upsertVideoAsset(
                 rootId, platform, normalizedSourceKey, CardType.PHOTO,
@@ -455,11 +497,6 @@ public class DownloadManager {
             upsertVideoAsset(
                 rootId, platform, normalizedSourceKey, CardType.VIDEO,
                 thumb, videoAsset.mediaReference(), now);
-            if (!videoAsset.coverReference().isBlank()) {
-              upsertVideoAsset(
-                  rootId, platform, normalizedSourceKey, CardType.PHOTO,
-                  thumb, videoAsset.coverReference(), now);
-            }
           }
 
           ResourceEntity updatedRoot = resourceDao.getById(rootId);
@@ -593,37 +630,16 @@ public class DownloadManager {
         continue;
       }
       int index = i + 1;
-      if (asset.mediaType() == MediaType.VIDEO) {
-        if (!asset.coverReference().isBlank()) {
-          insertMediaChild(
-              rootId,
-              platform,
-              CardType.PHOTO,
-              thumb,
-              asset.coverReference(),
-              context.getString(R.string.download_child_photo, index),
-              composeChildSourceKey(rootSourceKey, "#photo:", index),
-              now);
-        }
-        insertMediaChild(
-            rootId,
-            platform,
-            CardType.VIDEO,
-            thumb,
-            asset.mediaReference(),
-            context.getString(R.string.download_child_photo, index),
-            composeChildSourceKey(rootSourceKey, "#live:", index),
-            now);
-        continue;
-      }
+      CardType childType = asset.mediaType() == MediaType.VIDEO ? CardType.VIDEO : CardType.PHOTO;
+      String marker = asset.livePhoto() || asset.mediaType() == MediaType.VIDEO ? "#live:" : "#photo:";
       insertMediaChild(
           rootId,
           platform,
-          CardType.PHOTO,
+          childType,
           thumb,
           asset.mediaReference(),
           context.getString(R.string.download_child_photo, index),
-          composeChildSourceKey(rootSourceKey, "#photo:", index),
+          composeChildSourceKey(rootSourceKey, marker, index),
           now);
     }
   }
@@ -674,12 +690,7 @@ public class DownloadManager {
     }
     int count = 0;
     for (DownloadedAsset asset : assets) {
-      if (asset == null || asset.mediaReference().isBlank()) {
-        continue;
-      }
-      if (asset.mediaType() == MediaType.VIDEO) {
-        count += asset.coverReference().isBlank() ? 1 : 2;
-      } else {
+      if (asset != null && !asset.mediaReference().isBlank()) {
         count += 1;
       }
     }
@@ -729,5 +740,5 @@ public class DownloadManager {
   }
 
   private record DownloadedAsset(
-      MediaType mediaType, String mediaReference, String coverReference) {}
+      MediaType mediaType, String mediaReference, boolean livePhoto) {}
 }

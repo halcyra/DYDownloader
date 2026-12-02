@@ -12,6 +12,7 @@ import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 import com.hhst.dydownloader.R;
+import com.hhst.dydownloader.manager.SourceKeyUtils;
 import com.hhst.dydownloader.model.CardType;
 import com.hhst.dydownloader.model.ResourceItem;
 import com.hhst.dydownloader.util.StorageReferenceUtils;
@@ -108,7 +109,9 @@ public class ResourceAdapter extends RecyclerView.Adapter<ResourceAdapter.Resour
       holder.resourceImage.setImageResource(item.imageResId());
     }
 
-    holder.resourceTypeIcon.setImageResource(item.type().getIconResId());
+    boolean isLivePhoto = SourceKeyUtils.liveIndex(item.sourceKey()) >= 0;
+    holder.resourceTypeIcon.setImageResource(
+        isLivePhoto ? R.drawable.ic_live_photo : item.type().getIconResId());
 
     if (item.text() != null && !item.text().isBlank()) {
       holder.resourceText.setText(item.text());
@@ -144,7 +147,12 @@ public class ResourceAdapter extends RecyclerView.Adapter<ResourceAdapter.Resour
       holder.checkContainer.setContentDescription(
           context.getString(R.string.resource_check_container_desc));
       holder.checkIcon.setVisibility(isSelected || isDownloaded ? View.VISIBLE : View.INVISIBLE);
-      if (isDownloaded && !isSelected) {
+      if (isSelected) {
+        holder.checkIcon.setColorFilter(
+            com.google.android.material.color.MaterialColors.getColor(
+                holder.checkIcon,
+                com.google.android.material.R.attr.colorOnPrimary));
+      } else if (isDownloaded) {
         holder.checkIcon.setColorFilter(
             com.google.android.material.color.MaterialColors.getColor(
                 holder.checkIcon,
