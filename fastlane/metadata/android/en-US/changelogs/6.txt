@@ -1,0 +1,3 @@
+- Save live photos as Android MotionPhoto files with built-in preview playback
+- Download videos without saving extra cover images
+- Expand single-post links directly and refine UI alignment
