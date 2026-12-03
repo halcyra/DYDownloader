@@ -24,7 +24,7 @@ Local parsing, direct platform requests, and custom file naming. No third-party 
 
 1. Download and install the APK.
 2. Sign in to Douyin/TikTok under Settings → Cookies as needed.
-3. Paste a shared link to a post, account, or collection, then parse, select, and download.
+3. Copy or paste a post, story, account, or collection link (optional clipboard auto-open in Settings), then preview, visit the creator profile, or download.
 
 Cookies stay on your device and are only sent to the corresponding platform. Downloads are saved locally.
 
