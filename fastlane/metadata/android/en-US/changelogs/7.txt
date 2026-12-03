@@ -1,4 +1,5 @@
-- Support Douyin Story downloads and show specific reasons for restricted posts
-- Add creator profile navigation from saved cards and resource screens
-- Add an optional clipboard auto-open toggle without duplicate triggers
-- Polish direct single-media preview, multi-item badges, and caption copying
+- Support Douyin Story posts and show reasons for restricted items
+- Browse and load full creator profiles
+- Allow saving video covers separately
+- Add an option to open copied links automatically
+- Remove home card long-press preview and polish UI details
