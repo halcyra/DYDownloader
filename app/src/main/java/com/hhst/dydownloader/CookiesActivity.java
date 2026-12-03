@@ -52,16 +52,7 @@ public class CookiesActivity extends AppCompatActivity {
   }
 
   private void updateCookieStatus() {
-    douyinCookieStatus.setText(resolveStatusResId(Platform.DOUYIN));
-    tiktokCookieStatus.setText(resolveStatusResId(Platform.TIKTOK));
-  }
-
-  private int resolveStatusResId(Platform platform) {
-    if (AppPrefs.hasAuthenticatedCookie(this, platform)) {
-      return R.string.settings_status_set;
-    }
-    return AppPrefs.hasConfiguredCookie(this, platform)
-        ? R.string.settings_status_request_only
-        : R.string.settings_status_unset;
+    douyinCookieStatus.setText(AppPrefs.resolveCookieStatusResId(this, Platform.DOUYIN));
+    tiktokCookieStatus.setText(AppPrefs.resolveCookieStatusResId(this, Platform.TIKTOK));
   }
 }

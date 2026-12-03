@@ -97,6 +97,20 @@ public class DownloadQueueTest {
   }
 
   @Test
+  public void shouldPersist_throttlesIntermediateDownloadingTicks() {
+    DownloadTask task = task(Platform.DOUYIN, "aweme-1#video", DownloadTask.Status.DOWNLOADING);
+    task.setProgress(0);
+    assertTrue(DownloadQueue.shouldPersist(null, -1, task));
+    task.setProgress(10);
+    assertFalse(DownloadQueue.shouldPersist(DownloadTask.Status.DOWNLOADING, 0, task));
+    task.setProgress(20);
+    assertTrue(DownloadQueue.shouldPersist(DownloadTask.Status.DOWNLOADING, 0, task));
+    task.setStatus(DownloadTask.Status.COMPLETED);
+    task.setProgress(100);
+    assertTrue(DownloadQueue.shouldPersist(DownloadTask.Status.DOWNLOADING, 20, task));
+  }
+
+  @Test
   public void downloadTaskEntityRoundTrip_preservesPlatformAwareResourceKey() {
     DownloadTask original = task(Platform.TIKTOK, "aweme-1234567890#video", DownloadTask.Status.QUEUED);
 

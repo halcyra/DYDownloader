@@ -1,9 +1,13 @@
 package com.hhst.dydownloader;
 
+import android.content.Intent;
 import android.os.Bundle;
+import android.view.View;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
+import com.hhst.dydownloader.model.Platform;
 import com.hhst.dydownloader.model.ResourceItem;
+import com.hhst.dydownloader.share.AuthorLinks;
 import java.util.List;
 
 public class ResourceActivity extends AppCompatActivity {
@@ -15,6 +19,9 @@ public class ResourceActivity extends AppCompatActivity {
 
   private String referrer = REFERRER_RESOURCE;
   private TextView resourceName;
+  private View authorEntryCard;
+  private TextView authorEntryText;
+  private View pagingProgress;
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
@@ -31,6 +38,9 @@ public class ResourceActivity extends AppCompatActivity {
 
     resourceName = findViewById(R.id.resourceName);
     resourceName.setText(sourceUrl);
+    authorEntryCard = findViewById(R.id.authorEntryCard);
+    authorEntryText = findViewById(R.id.authorEntryText);
+    pagingProgress = findViewById(R.id.pagingProgress);
 
     var appBarLayout = findViewById(R.id.appBarLayout);
     androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(
@@ -61,6 +71,40 @@ public class ResourceActivity extends AppCompatActivity {
 
   public void setResourceTitle(String title) {
     if (resourceName != null) resourceName.setText(title);
+  }
+
+  public void setPagingActive(boolean active) {
+    if (pagingProgress != null) {
+      pagingProgress.setVisibility(active ? View.VISIBLE : View.GONE);
+    }
+  }
+
+  public void setAuthorEntry(Platform platform, String nickname, String secUserId) {
+    if (authorEntryCard == null || authorEntryText == null) {
+      return;
+    }
+    String authorUrl = AuthorLinks.buildAuthorUrl(platform, secUserId);
+    if (authorUrl.isBlank()) {
+      authorEntryCard.setVisibility(View.GONE);
+      authorEntryCard.setOnClickListener(null);
+      return;
+    }
+    String displayName =
+        nickname != null && !nickname.isBlank()
+            ? nickname.trim()
+            : getString(
+                platform == Platform.TIKTOK
+                    ? R.string.cookies_platform_tiktok
+                    : R.string.cookies_platform_douyin);
+    authorEntryText.setText(getString(R.string.author_homepage_label, displayName));
+    authorEntryCard.setVisibility(View.VISIBLE);
+    authorEntryCard.setOnClickListener(
+        v ->
+            startActivity(
+                new Intent(this, ResourceActivity.class)
+                    .putExtra("share_link", authorUrl)
+                    .putExtra("source_url", displayName)
+                    .putExtra(EXTRA_REFERRER, REFERRER_RESOURCE)));
   }
 
   public void navigateTo(ResourceItem item) {

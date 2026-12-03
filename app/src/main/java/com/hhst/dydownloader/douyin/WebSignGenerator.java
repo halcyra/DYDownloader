@@ -43,7 +43,6 @@ public final class WebSignGenerator {
     return hashed + "&" + SIGNATURE_PARAM + "=" + signature;
   }
 
-  /** 返回 WebSign 的规范 query 字节序：解码后按其原生百分号编码规则重编码。 */
   public static String normalizeQuery(String query) {
     return encodePairs(decodePairs(query));
   }
@@ -73,7 +72,6 @@ public final class WebSignGenerator {
     return builder.toString();
   }
 
-  /** Python quote 的等价实现：安全字符 = [A-Za-z0-9_.-~] 加上调用方指定的 safe。 */
   static String quote(String text, String safe) {
     StringBuilder builder = new StringBuilder(text.length());
     for (int i = 0; i < text.length(); i++) {
@@ -83,7 +81,6 @@ public final class WebSignGenerator {
       } else if (current < 0x80) {
         appendPercentByte(builder, current);
       } else {
-        // 代理对按整体取 UTF-8 字节，避免低位代理被单独编码
         String unit = String.valueOf(current);
         if (Character.isHighSurrogate(current)
             && i + 1 < text.length()
@@ -109,7 +106,6 @@ public final class WebSignGenerator {
         || current == '~';
   }
 
-  /** 解码百分号编码字符串，同时保留字面量 "+"（unquote 而非 unquote_plus）。 */
   static String unquote(String text) {
     if (text.indexOf('%') < 0) {
       return text;

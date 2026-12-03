@@ -23,6 +23,7 @@ public class ResourceEntity {
   public int imageResId;
   public String text;
   public String authorNickname;
+  public String authorSecUserId;
   public CardType type;
   public long createTime;
   public int childrenNum;
@@ -75,6 +76,7 @@ public class ResourceEntity {
         java.util.List.of(),
         type == CardType.PHOTO,
         downloadPath,
-        "");
+        "",
+        authorSecUserId == null ? "" : authorSecUserId);
   }
 }

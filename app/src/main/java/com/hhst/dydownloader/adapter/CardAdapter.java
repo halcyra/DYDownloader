@@ -93,6 +93,13 @@ public class CardAdapter extends RecyclerView.Adapter<CardAdapter.CardViewHolder
     holder.cardAuthor.setVisibility(
         item.authorNickname().isEmpty() ? View.GONE : View.VISIBLE);
     holder.cardTypeIcon.setImageResource(item.type().getIconResId());
+    int count = item.childrenNum();
+    if (count > 1 && !item.isLeaf()) {
+      holder.cardCountBadge.setText(String.valueOf(count));
+      holder.cardCountBadge.setVisibility(View.VISIBLE);
+    } else {
+      holder.cardCountBadge.setVisibility(View.GONE);
+    }
     holder.cardTime.setText(formatter.format(new Date(item.createTime())));
     holder.cardMore.setVisibility(selectionMode ? View.GONE : View.VISIBLE);
     holder.cardView.setChecked(selectedKeys.contains(card.key()));
@@ -128,6 +135,8 @@ public class CardAdapter extends RecyclerView.Adapter<CardAdapter.CardViewHolder
       var request =
           Picasso.get()
               .load(card.item().thumbnailUrl())
+              .fit()
+              .centerCrop()
               .placeholder(R.drawable.ic_placeholder)
               .error(card.item().imageResId());
       if (blur) {
@@ -337,7 +346,8 @@ public class CardAdapter extends RecyclerView.Adapter<CardAdapter.CardViewHolder
     final View cardProgressOutline;
     final ImageView cardImage, cardTypeIcon;
     final View cardMore, cardFailActions, cardRetry, cardDelete;
-    final TextView cardText, cardAuthor, cardTime, cardProgressPercent, cardFailReason;
+    final TextView cardText, cardAuthor, cardTime, cardCountBadge, cardProgressPercent,
+        cardFailReason;
 
     CardViewHolder(@NonNull View itemView) {
       super(itemView);
@@ -347,6 +357,7 @@ public class CardAdapter extends RecyclerView.Adapter<CardAdapter.CardViewHolder
       cardText = itemView.findViewById(R.id.cardText);
       cardAuthor = itemView.findViewById(R.id.cardAuthor);
       cardTypeIcon = itemView.findViewById(R.id.cardTypeIcon);
+      cardCountBadge = itemView.findViewById(R.id.cardCountBadge);
       cardTime = itemView.findViewById(R.id.cardTime);
       cardProgressPercent = itemView.findViewById(R.id.cardProgressPercent);
       cardFailReason = itemView.findViewById(R.id.cardFailReason);

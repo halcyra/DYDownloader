@@ -27,9 +27,15 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicIntegerArray;
+import okhttp3.ConnectionPool;
+import okhttp3.Dispatcher;
 import okhttp3.OkHttpClient;
 
 public class DownloadManager {
@@ -37,7 +43,16 @@ public class DownloadManager {
   private static DownloadManager instance;
   private final Context context;
   private final AppDatabase database;
+  private static final int IMAGE_DOWNLOAD_CONCURRENCY = 4;
   private final ExecutorService executor = Executors.newSingleThreadExecutor();
+  private final ExecutorService imageExecutor =
+      Executors.newFixedThreadPool(
+          IMAGE_DOWNLOAD_CONCURRENCY,
+          r -> {
+            Thread t = new Thread(r, "dy-image-dl");
+            t.setDaemon(true);
+            return t;
+          });
   private final AtomicBoolean isProcessing = new AtomicBoolean(false);
   private final OkHttpClient httpClient;
   private final ResourceDao resourceDao;
@@ -49,11 +64,16 @@ public class DownloadManager {
     this.database = AppDatabase.getDatabase(this.context);
     this.resourceDao = database.resourceDao();
     this.downloadStorage = new DownloadStorage(this.context);
+    Dispatcher dispatcher = new Dispatcher();
+    dispatcher.setMaxRequests(16);
+    dispatcher.setMaxRequestsPerHost(8);
     this.httpClient =
         new OkHttpClient.Builder()
+            .dispatcher(dispatcher)
+            .connectionPool(new ConnectionPool(8, 5, TimeUnit.MINUTES))
             .followRedirects(true)
-            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
             .build();
   }
 
@@ -162,6 +182,58 @@ public class DownloadManager {
     return task.getResourceItem().key();
   }
 
+  @FunctionalInterface
+  interface IndexedTask<T> {
+    T run(int index) throws IOException;
+  }
+
+  static <T> List<T> runIndexedTasks(int count, ExecutorService pool, IndexedTask<T> worker)
+      throws IOException {
+    if (count <= 0) {
+      return List.of();
+    }
+    if (count == 1 || pool == null) {
+      ArrayList<T> results = new ArrayList<>(count);
+      for (int i = 0; i < count; i++) {
+        results.add(worker.run(i));
+      }
+      return results;
+    }
+    List<Future<T>> futures = new ArrayList<>(count);
+    for (int i = 0; i < count; i++) {
+      final int index = i;
+      futures.add(pool.submit(() -> worker.run(index)));
+    }
+    ArrayList<T> results = new ArrayList<>(count);
+    try {
+      for (Future<T> future : futures) {
+        results.add(future.get());
+      }
+      return results;
+    } catch (InterruptedException e) {
+      for (Future<T> future : futures) {
+        future.cancel(true);
+      }
+      Thread.currentThread().interrupt();
+      throw new CancellationException("Download interrupted");
+    } catch (ExecutionException e) {
+      for (Future<T> future : futures) {
+        future.cancel(true);
+      }
+      Throwable cause = e.getCause();
+      if (cause instanceof CancellationException cancellation) {
+        throw cancellation;
+      }
+      if (cause instanceof IOException ioException) {
+        throw ioException;
+      }
+      if (cause instanceof RuntimeException runtimeException) {
+        throw runtimeException;
+      }
+      throw new IOException("Parallel asset download failed", cause);
+    }
+  }
+
   private List<DownloadedAsset> downloadImages(
       HttpDownloader httpDownloader,
       File tempDownloadDir,
@@ -172,16 +244,16 @@ public class DownloadManager {
       throws IOException {
     List<String> urls = payload.urls();
     int total = urls.size();
-    ArrayList<DownloadedAsset> assets = new ArrayList<>(total);
-
-    for (int i = 0; i < total; i++) {
-      DownloadQueue.requireActive(task);
-      String url = urls.get(i);
-      int index = i;
-      MediaType mediaType = payload.mediaTypeAt(i);
-      if (mediaType == MediaType.VIDEO) {
-        assets.add(
-            downloadMotionPhoto(
+    AtomicIntegerArray perItemProgress = new AtomicIntegerArray(total);
+    return runIndexedTasks(
+        total,
+        total > 1 ? imageExecutor : null,
+        index -> {
+          DownloadQueue.requireActive(task);
+          String url = urls.get(index);
+          MediaType mediaType = payload.mediaTypeAt(index);
+          if (mediaType == MediaType.VIDEO) {
+            return downloadMotionPhoto(
                 httpDownloader,
                 tempDownloadDir,
                 relativeDir,
@@ -189,28 +261,35 @@ public class DownloadManager {
                 index,
                 total,
                 url,
-                payload.coverUrlAt(i),
-                task));
-        continue;
-      }
-      File out =
-          new File(
-              tempDownloadDir,
-              baseName + "_" + String.format(Locale.ROOT, "%02d", i + 1) + ".jpg");
-      httpDownloader.download(
-          url,
-          out,
-          (p, downloaded, tot) -> {
-            int overall = (int) (((index * 100.0) + p) / total);
-            updateProgress(task, overall);
-          },
-          HttpDownloader.ExpectedContent.IMAGE);
-      String mediaReference =
-          downloadStorage.storeDownloadedFile(out, relativeDir, out.getName(), "image/jpeg");
-      assets.add(new DownloadedAsset(MediaType.IMAGE, mediaReference, false));
-    }
+                payload.coverUrlAt(index),
+                task,
+                p -> reportItemProgress(task, perItemProgress, index, p));
+          }
+          File out =
+              new File(
+                  tempDownloadDir,
+                  baseName + "_" + String.format(Locale.ROOT, "%02d", index + 1) + ".jpg");
+          httpDownloader.download(
+              url,
+              out,
+              (p, downloaded, tot) -> reportItemProgress(task, perItemProgress, index, p),
+              HttpDownloader.ExpectedContent.IMAGE);
+          String mediaReference =
+              downloadStorage.storeDownloadedFile(out, relativeDir, out.getName(), "image/jpeg");
+          return new DownloadedAsset(MediaType.IMAGE, mediaReference, false);
+        });
+  }
 
-    return assets;
+  private void reportItemProgress(
+      DownloadTask task, AtomicIntegerArray perItemProgress, int index, int itemProgress) {
+    int clamped = Math.max(0, Math.min(100, itemProgress));
+    perItemProgress.set(index, clamped);
+    int total = perItemProgress.length();
+    int sum = 0;
+    for (int i = 0; i < total; i++) {
+      sum += perItemProgress.get(i);
+    }
+    updateProgress(task, sum / Math.max(1, total));
   }
 
   private DownloadedAsset downloadMotionPhoto(
@@ -222,7 +301,8 @@ public class DownloadManager {
       int total,
       String videoUrl,
       String coverUrl,
-      DownloadTask task)
+      DownloadTask task,
+      java.util.function.IntConsumer itemProgressCallback)
       throws IOException {
     String indexToken = String.format(Locale.ROOT, "%02d", index + 1);
     File videoOut = new File(tempDownloadDir, baseName + "_" + indexToken + "_motion.mp4");
@@ -232,10 +312,7 @@ public class DownloadManager {
       httpDownloader.download(
           videoUrl,
           videoOut,
-          (p, downloaded, tot) -> {
-            int overall = (int) (((index * 100.0) + (p * 0.8)) / total);
-            updateProgress(task, overall);
-          },
+          (p, downloaded, tot) -> itemProgressCallback.accept((int) Math.round(p * 0.8)),
           HttpDownloader.ExpectedContent.VIDEO);
       DownloadQueue.requireActive(task);
       if (coverUrl != null && !coverUrl.isBlank()) {
@@ -243,10 +320,8 @@ public class DownloadManager {
           httpDownloader.download(
               coverUrl,
               stillOut,
-              (p, downloaded, tot) -> {
-                int overall = (int) (((index * 100.0) + 80.0 + (p * 0.15)) / total);
-                updateProgress(task, overall);
-              },
+              (p, downloaded, tot) ->
+                  itemProgressCallback.accept(80 + (int) Math.round(p * 0.15)),
               HttpDownloader.ExpectedContent.IMAGE);
         } catch (IOException ignored) {
           deleteQuietly(stillOut);
@@ -258,7 +333,7 @@ public class DownloadManager {
       }
       if (stillOut.isFile() && stillOut.length() > 0L) {
         MotionPhotoWriter.write(stillOut, videoOut, motionOut);
-        updateProgress(task, (int) (((index + 1) * 100.0) / total));
+        itemProgressCallback.accept(100);
         String mediaReference =
             downloadStorage.storeDownloadedFile(
                 motionOut, relativeDir, motionOut.getName(), "image/jpeg");
@@ -268,6 +343,7 @@ public class DownloadManager {
       if (!videoOut.renameTo(fallbackOut)) {
         fallbackOut = videoOut;
       }
+      itemProgressCallback.accept(100);
       String mediaReference =
           downloadStorage.storeDownloadedFile(
               fallbackOut, relativeDir, fallbackOut.getName(), "video/mp4");
@@ -352,6 +428,15 @@ public class DownloadManager {
     return item == null ? "" : item.authorNickname().trim();
   }
 
+  static String resolveAuthorSecUserId(AwemeProfile profile, ResourceItem item) {
+    if (profile != null
+        && profile.authorSecUserId() != null
+        && !profile.authorSecUserId().isBlank()) {
+      return profile.authorSecUserId().trim();
+    }
+    return item == null ? "" : item.authorSecUserId().trim();
+  }
+
   private void updateProgress(DownloadTask task, int progress) {
     DownloadQueue.requireActive(task);
     int clamped = Math.min(99, Math.max(0, progress));
@@ -429,6 +514,7 @@ public class DownloadManager {
                   ? profile.thumbnailUrl()
                   : item.thumbnailUrl();
           String authorNickname = resolveAuthorNickname(profile, item);
+          String authorSecUserId = resolveAuthorSecUserId(profile, item);
           int expectedChildren =
               imagePost
                       && profile != null
@@ -457,6 +543,7 @@ public class DownloadManager {
             root.sourceKey = normalizedSourceKey;
             root.downloadPath = assets.get(0).mediaReference();
             root.authorNickname = authorNickname;
+            root.authorSecUserId = authorSecUserId;
             rootId = resourceDao.insert(root);
           } else {
             rootId = root.id;
@@ -469,6 +556,9 @@ public class DownloadManager {
             root.thumbnailUrl = thumb;
             if (!authorNickname.isBlank()) {
               root.authorNickname = authorNickname;
+            }
+            if (!authorSecUserId.isBlank()) {
+              root.authorSecUserId = authorSecUserId;
             }
             if (root.downloadPath == null || root.downloadPath.isBlank()) {
               root.downloadPath = assets.get(0).mediaReference();

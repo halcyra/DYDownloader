@@ -8,6 +8,7 @@ import android.util.Base64;
 import android.util.Log;
 import com.hhst.dydownloader.model.CardType;
 import com.hhst.dydownloader.model.Platform;
+import com.hhst.dydownloader.util.ShareUrls;
 import com.hhst.dydownloader.util.StoragePathUtils;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
@@ -24,7 +25,10 @@ public final class AppPrefs {
   public static final String KEY_HOME_SORT = "home_sort";
   public static final String KEY_HOME_FILTER = "home_filter";
   public static final String KEY_USE_DOWNLOAD_SUBDIRECTORIES = "use_download_subdirectories";
+  public static final String KEY_AUTO_OPEN_CLIPBOARD = "auto_open_clipboard";
+  public static final String KEY_LAST_AUTO_OPENED_CLIPBOARD = "last_auto_opened_clipboard";
   public static final String KEY_FILE_NAME_TEMPLATE = "file_name_template";
+  private static final String KEY_DOUYIN_MOBILE_DEVICE = "douyin_mobile_device";
   private static final String TAG = "AppPrefs";
   private static final String KEY_COOKIE_ENCRYPTED = "cookie_encrypted";
   private static final String KEY_TIKTOK_COOKIE = "cookie_tiktok";
@@ -126,6 +130,36 @@ public final class AppPrefs {
     return hasAnyCookieField(normalizedCookie, cookieLoginFields(platform));
   }
 
+  public static String getDouyinMobileDevice(Context context) {
+    return prefs(context).getString(KEY_DOUYIN_MOBILE_DEVICE, "");
+  }
+
+  public static void setDouyinMobileDevice(Context context, String value) {
+    if (value == null || value.isBlank()) {
+      prefs(context).edit().remove(KEY_DOUYIN_MOBILE_DEVICE).apply();
+      return;
+    }
+    prefs(context).edit().putString(KEY_DOUYIN_MOBILE_DEVICE, value).apply();
+  }
+
+  public static int resolveCookieStatusResId(Context context, Platform... platforms) {
+    boolean hasAuthenticated = false;
+    boolean hasConfigured = false;
+    if (platforms != null) {
+      for (Platform platform : platforms) {
+        if (platform == null) {
+          continue;
+        }
+        hasAuthenticated |= hasAuthenticatedCookie(context, platform);
+        hasConfigured |= hasConfiguredCookie(context, platform);
+      }
+    }
+    if (hasAuthenticated) {
+      return R.string.settings_status_set;
+    }
+    return hasConfigured ? R.string.settings_status_request_only : R.string.settings_status_unset;
+  }
+
   public static String getLanguageTag(Context context) {
     return AppLocaleManager.normalizeLanguageTag(prefs(context).getString(KEY_LANGUAGE, "en"));
   }
@@ -170,6 +204,41 @@ public final class AppPrefs {
 
   public static void setUseDownloadSubdirectories(Context context, boolean enabled) {
     prefs(context).edit().putBoolean(KEY_USE_DOWNLOAD_SUBDIRECTORIES, enabled).apply();
+  }
+
+  public static boolean shouldAutoOpenClipboardLink(Context context) {
+    return prefs(context).getBoolean(KEY_AUTO_OPEN_CLIPBOARD, false);
+  }
+
+  public static void setAutoOpenClipboardLink(Context context, boolean enabled) {
+    prefs(context).edit().putBoolean(KEY_AUTO_OPEN_CLIPBOARD, enabled).apply();
+  }
+
+  public static String getLastAutoOpenedClipboardLink(Context context) {
+    return prefs(context).getString(KEY_LAST_AUTO_OPENED_CLIPBOARD, "");
+  }
+
+  public static void setLastAutoOpenedClipboardLink(Context context, String text) {
+    String key = canonicalClipboardKey(text);
+    prefs(context).edit().putString(KEY_LAST_AUTO_OPENED_CLIPBOARD, key).apply();
+  }
+
+  public static String canonicalClipboardKey(String text) {
+    if (text == null) {
+      return "";
+    }
+    String trimmed = text.trim();
+    if (trimmed.isEmpty()) {
+      return "";
+    }
+    return ShareUrls.firstUrl(trimmed).orElse(trimmed);
+  }
+
+  public static boolean shouldAutoOpenClipboardKey(String lastOpenedKey, String currentKey) {
+    if (currentKey == null || currentKey.isBlank()) {
+      return false;
+    }
+    return !currentKey.equals(lastOpenedKey == null ? "" : lastOpenedKey);
   }
 
   public static String getFileNameTemplate(Context context) {

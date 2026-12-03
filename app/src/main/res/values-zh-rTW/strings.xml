@@ -6,6 +6,10 @@
     <string name="action_more">更多操作</string>
     <string name="action_open_with">打開方式</string>
     <string name="action_share">分享</string>
+    <string name="action_view_author">查看作者主頁</string>
+    <string name="author_homepage_label">%1$s 的主頁</string>
+    <string name="action_copy_caption">複製文案</string>
+    <string name="caption_copied">已複製文案</string>
     <string name="download">下載</string>
     <string name="download_with_count">下載 (%1$d)</string>
     <string name="home_empty_title">尚無下載內容</string>
@@ -28,6 +32,9 @@
     <string name="language">語言</string>
     <string name="download_subdirectories">儲存到子目錄</string>
     <string name="download_subdirectories_summary_on">Download/DYDownloader/作品目錄</string>
+    <string name="clipboard_auto_open">剪貼簿連結自動跳轉</string>
+    <string name="clipboard_auto_open_summary_on">偵測到支援連結時直接進入預覽頁</string>
+    <string name="clipboard_auto_open_summary_off">偵測到支援連結時先顯示底部提示</string>
     <string name="file_naming">檔案命名規則</string>
     <string name="file_naming_hint">可用佔位符：{author} 作者、{desc} 描述、{date} 日期、{id} 作品ID</string>
     <string name="file_naming_template_hint">命名範本</string>
@@ -41,7 +48,7 @@
     <string name="dialog_delete_single_message">刪除這項內容？</string>
     <string name="dialog_delete_local_files">同時刪除本機檔案</string>
     <string name="invalid_supported_link">不支援的連結</string>
-    <string name="clipboard_link_detected">偵測到剪貼簿連結</string>
+    <string name="clipboard_link_detected">剪貼簿連結</string>
     <string name="press_back_again_to_exit">再按一次返回鍵退出應用</string>
     <string name="clear_cache_confirm">確定清除所有快取？</string>
     <string name="home_selected_count">已選取：%1$d</string>
@@ -49,6 +56,8 @@
     <string name="resource_load_failed_title">無法載入此連結</string>
     <string name="resource_set_cookies_hint">無法載入此%1$s連結。請先設定 Cookies 後重試；連結失效或網路異常也可能導致此問題。</string>
     <string name="resource_update_cookies_hint">無法載入此%1$s連結。請更新 Cookies 後重試；連結失效或網路異常也可能導致此問題。</string>
+    <string name="resource_load_filtered_hint">該%1$s作品無法直接載入（原因：%2$s，可能為私密、好友可見或受限日常作品）。</string>
+    <string name="resource_login_required_hint">瀏覽作者主頁需要先登入%1$s帳號，請前往 Cookies 完成登入後重試。</string>
     <string name="resource_open_cookies">前往 Cookies</string>
     <string name="resource_no_works_found">未找到作品</string>
     <string name="resource_filter_all">全部</string>
@@ -59,7 +68,6 @@
     <string name="resource_download_to_view">請先下載後再查看內容</string>
     <string name="contents_nonexistent">內容不存在</string>
     <string name="resource_photo_label">%1$s - 圖片 %2$d</string>
-    <string name="resource_video_cover_label">%1$s - 封面</string>
     <string name="download_child_photo">圖片 %1$02d</string>
     <string name="download_child_cover">封面</string>
     <string name="download_child_video">影片</string>

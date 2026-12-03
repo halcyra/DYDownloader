@@ -61,6 +61,23 @@
                 app:tint="?attr/colorOnSurface" />
 
             <TextView
+                android:id="@+id/cardCountBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|start"
+                android:layout_margin="8dp"
+                android:background="@drawable/bg_preview_pill"
+                android:includeFontPadding="false"
+                android:paddingStart="8dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="3dp"
+                android:textColor="@android:color/white"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <TextView
                 android:id="@+id/cardProgressPercent"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -116,11 +133,11 @@
             android:id="@+id/cardInfoContainer"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:minHeight="76dp"
-            android:paddingStart="10dp"
-            android:paddingTop="6dp"
-            android:paddingEnd="10dp"
-            android:paddingBottom="8dp"
+            android:minHeight="84dp"
+            android:paddingStart="12dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="10dp"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/cardImageFrame">

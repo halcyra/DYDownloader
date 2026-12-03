@@ -114,6 +114,7 @@ public class ResourceActionsTest {
     ResourceActions.LocalMedia media = ResourceActions.resolveLocalMedia(dao, item);
 
     assertTrue(ResourceActions.hasCompleteLocalMedia(dao, item));
+    assertEquals(java.util.Set.of(item.key()), ResourceActions.findDownloadedKeys(dao, List.of(item)));
     assertEquals(List.of(videoFile.toString()), media.references());
   }
 
@@ -188,6 +189,33 @@ public class ResourceActionsTest {
     @Override
     public ResourceEntity getById(long id) {
       return entitiesById.get(id);
+    }
+
+    @Override
+    public List<ResourceEntity> getByIds(List<Long> ids) {
+      List<ResourceEntity> matched = new java.util.ArrayList<>();
+      for (Long id : ids) {
+        ResourceEntity entity = entitiesById.get(id);
+        if (entity != null) matched.add(entity);
+      }
+      return matched;
+    }
+
+    @Override
+    public List<ResourceEntity> getByParentIds(List<Long> parentIds) {
+      return entitiesById.values().stream()
+          .filter(item -> parentIds.contains(item.parentId))
+          .toList();
+    }
+
+    @Override
+    public List<ResourceEntity> getBySourceKeys(Platform platform, List<String> sourceKeys) {
+      List<ResourceEntity> matched = new java.util.ArrayList<>();
+      for (String key : sourceKeys) {
+        ResourceEntity entity = entitiesBySourceKey.get(qualifiedKey(platform, key));
+        if (entity != null) matched.add(entity);
+      }
+      return matched;
     }
 
     @Override

@@ -2,6 +2,7 @@ package com.hhst.dydownloader.adapter;
 
 import android.content.Context;
 import android.net.Uri;
+import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -88,12 +89,16 @@ public class ResourceAdapter extends RecyclerView.Adapter<ResourceAdapter.Resour
       if (StorageReferenceUtils.isContentReference(item.downloadPath())) {
         Picasso.get()
             .load(Uri.parse(item.downloadPath()))
+            .fit()
+            .centerCrop()
             .placeholder(R.drawable.ic_placeholder)
             .error(item.imageResId())
             .into(holder.resourceImage);
       } else {
         Picasso.get()
             .load(new File(item.downloadPath()))
+            .fit()
+            .centerCrop()
             .placeholder(R.drawable.ic_placeholder)
             .error(item.imageResId())
             .into(holder.resourceImage);
@@ -101,6 +106,8 @@ public class ResourceAdapter extends RecyclerView.Adapter<ResourceAdapter.Resour
     } else if (item.thumbnailUrl() != null && !item.thumbnailUrl().isEmpty()) {
       Picasso.get()
           .load(item.thumbnailUrl())
+          .fit()
+          .centerCrop()
           .placeholder(R.drawable.ic_placeholder)
           .error(item.imageResId())
           .into(holder.resourceImage);
@@ -112,6 +119,12 @@ public class ResourceAdapter extends RecyclerView.Adapter<ResourceAdapter.Resour
     boolean isLivePhoto = SourceKeyUtils.liveIndex(item.sourceKey()) >= 0;
     holder.resourceTypeIcon.setImageResource(
         isLivePhoto ? R.drawable.ic_live_photo : item.type().getIconResId());
+    if (!item.isLeaf() && item.childrenNum() > 1) {
+      holder.resourceCountBadge.setText(String.valueOf(item.childrenNum()));
+      holder.resourceCountBadge.setVisibility(View.VISIBLE);
+    } else {
+      holder.resourceCountBadge.setVisibility(View.GONE);
+    }
 
     if (item.text() != null && !item.text().isBlank()) {
       holder.resourceText.setText(item.text());
@@ -172,6 +185,7 @@ public class ResourceAdapter extends RecyclerView.Adapter<ResourceAdapter.Resour
             if (currentPosition == RecyclerView.NO_POSITION) {
               return;
             }
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             listener.onResourceSelectToggle(resourceList.get(currentPosition), currentPosition);
           });
     } else holder.checkContainer.setVisibility(View.GONE);
@@ -202,13 +216,14 @@ public class ResourceAdapter extends RecyclerView.Adapter<ResourceAdapter.Resour
 
   static class ResourceViewHolder extends RecyclerView.ViewHolder {
     final ImageView resourceImage, resourceTypeIcon, checkIcon;
-    final TextView resourceText;
+    final TextView resourceText, resourceCountBadge;
     final View checkContainer;
 
     ResourceViewHolder(@NonNull View itemView) {
       super(itemView);
       resourceImage = itemView.findViewById(R.id.resourceImage);
       resourceTypeIcon = itemView.findViewById(R.id.resourceTypeIcon);
+      resourceCountBadge = itemView.findViewById(R.id.resourceCountBadge);
       resourceText = itemView.findViewById(R.id.resourceText);
       checkContainer = itemView.findViewById(R.id.resourceCheckContainer);
       checkIcon = itemView.findViewById(R.id.resourceCheckIcon);

@@ -41,7 +41,7 @@ public final class ShareLinkResolver {
     String host = normalize(uri.getHost());
     String path = normalize(uri.getPath());
     String query = normalize(uri.getRawQuery());
-    if (path.matches("^/(?:video|note|share/video|share/note)/\\d{19}(?:/.*)?$")
+    if (path.matches("^/(?:video|note|slides|share/video|share/note|share/slides)/\\d{19}(?:/.*)?$")
         || hasQueryValueMatching(query, "\\d{19}", "modal_id", "aweme_id")) {
       return LinkKind.WORK;
     }

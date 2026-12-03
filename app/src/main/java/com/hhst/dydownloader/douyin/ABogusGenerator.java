@@ -14,38 +14,23 @@ import java.util.Random;
  * 实际发送的 User-Agent 一致，签名中的第三条摘要链会与其绑定。
  */
 final class ABogusGenerator {
-  // a_bogus 使用的两套字母表：s4 编码最终签名，s3 编码进入第三个摘要的 User-Agent
   private static final String ALPHABET_S3 =
       "ckdp1h4ZKsUB80/Mfvw36XIgR25+WQAlEi7NLboqYTOPuzmFjJnryx9HVGDaStCe";
   private static final String ALPHABET_S4 =
       "Dkdpgh2ZmsQB80/MfvV36XI1R45-WUAlEixNLwoqYTOPuzKFjJnry79HbGcaStCe";
 
-  // 哈希前附加在 query 与 body 末尾的盐值
   private static final String SALT = "dhzx";
-
-  // 签名头部的两个明文字节（相当于格式魔数）
   private static final int HEADER_MAGIC_FIRST = 3;
   private static final int HEADER_MAGIC_SECOND = 82;
-
-  // "1.0.1.19-fix.01" 解析后的版本块
   private static final int[] SDK_VERSION = {1, 0, 1, 0};
-
-  // 载荷密钥（单字节）。该 RC4 并非标准 RC4：S 盒降序初始化、密钥调度使用乘法
+  // Custom RC4: descending S-box init with multiplicative key schedule.
   private static final int PAYLOAD_KEY = 0xD3;
-
-  // 2024-07-24T16:00:00Z，其中一个字段自此以双周为单位计数
   private static final long FORTNIGHT_EPOCH_MS = 1_721_836_800_000L;
   private static final long FORTNIGHT_MILLIS = 1000L * 60 * 60 * 24 * 14;
-
-  // 抖音网页端的固定标识，随签名与 query 一起发送，两者必须一致
   private static final int PAGE_ID = 6241;
   private static final int AID = 6383;
-
-  // fn148 用三个掩码把三个数据字节与一个噪声字节混成四个载体字节
   private static final int[] NOISE_MASKS = {0x91, 0x42, 0x2C};
   private static final int[] DATA_MASKS = {0x6E, 0xBD, 0xD3};
-
-  // 五十个标量字段在载荷中的固定排列顺序（字节码中的原始顺序）
   private static final String[] FIELD_ORDER = {
     "L34", "L44", "L56", "L61", "L73", "L29", "L70", "L45", "L35", "L49",
     "L38", "L66", "L51", "L68", "L28", "L48", "L64", "L47", "L30", "L71",
@@ -55,11 +40,7 @@ final class ABogusGenerator {
   };
 
   private static final Map<String, Integer> FIELD_INDEX = buildFieldIndex();
-
-  // 摘要哨兵：字段取 digest[offset:] 中第一个不等于 sentinel 的字节
   private static final int[][] CANARIES = {{3, 11, 12}, {4, 8, 9}, {5, 12, 13}};
-
-  // 三条哈希链（query / body / user_agent）各自贡献的三个字节
   private static final String[] QUERY_CHAIN_SLOTS = {"L48", "L49", "L51"};
   private static final int[] QUERY_CHAIN_INDICES = {9, 18};
   private static final int[] QUERY_CHAIN_CANARY = CANARIES[0];
@@ -69,22 +50,12 @@ final class ABogusGenerator {
   private static final String[] UA_CHAIN_SLOTS = {"L56", "L57", "L59"};
   private static final int[] UA_CHAIN_INDICES = {11, 21};
   private static final int[] UA_CHAIN_CANARY = CANARIES[2];
-
-  // 未被篡改的浏览器环境报告值（六个探针与机器人检测位集）
   private static final int ENV_FLAGS = 1;
   private static final int DETECT_FLAGS = 14;
   private static final int NR_FLAGS = 0x21;
-
-  // window.onwheelx._Ax 存在且已锁定——SDK 自装的正常状态
   private static final int TRIPWIRE_LOCKED = 3;
-
-  // fn149 的签名次数分桶：6 表示本页签名次数少于 140 次
   private static final int CALL_BUCKET = 6;
-
-  // 固定浏览器几何信息（内窗|外窗|可用区|屏幕|平台），与请求参数保持一致。
   private static final String BROWSER_INFO = "1536|742|1536|864|1536|864|1536|864|MacIntel";
-
-  // fn145 的绊线探测值：位 1、4、5、7 置位是健康状态
   private static final int TRIPWIRE_SET = 0xB2;
   private static final int TRIPWIRE_FREE = 0x4D;
 
@@ -100,19 +71,16 @@ final class ABogusGenerator {
 
   String getValue(String query, long nowMs, Random rng) {
     if (nowMs < FORTNIGHT_EPOCH_MS) {
-      // 时钟早于纪元说明调用方传了秒而不是毫秒
       throw new IllegalArgumentException("clock is before the a_bogus epoch: " + nowMs);
     }
 
     int[] fields = buildFields(query == null ? "" : query, nowMs);
 
-    // 四个噪声字节中有三个是环境报告而非噪声，仅版本块低字节为自由抽样
     int[] version =
         concat(
             maskPair(SDK_VERSION[0], SDK_VERSION[1], rng, null, null),
             maskPair(SDK_VERSION[2], SDK_VERSION[3], rng, probeNoise(rng), tripwireNoise(rng)));
 
-    // 校验和只覆盖版本块与五十个标量
     int checksum = 0;
     for (int value : version) {
       checksum ^= value;
@@ -160,7 +128,6 @@ final class ABogusGenerator {
   private int[] buildFields(String query, long nowMs) {
     int[] fields = new int[FIELD_ORDER.length];
 
-    // ink 不比时钟慢一毫秒的载荷不是完整入口点的产物
     long ink = nowMs - 1;
     long fortnights = (nowMs - FORTNIGHT_EPOCH_MS) / FORTNIGHT_MILLIS;
     byte[] infoBytes = jsBytes(BROWSER_INFO);
@@ -171,7 +138,6 @@ final class ABogusGenerator {
     fields[fieldIndex("L24")] = 41;
     fields[fieldIndex("L26")] = (int) fortnights;
     fields[fieldIndex("L27")] = CALL_BUCKET;
-    // SDK 初始化至今的毫秒数加三：常量 3 表示入口点被即时到达
     fields[fieldIndex("L28")] = 3;
     fields[fieldIndex("L35")] = ENV_FLAGS & 0xFF;
     fields[fieldIndex("L36")] = (ENV_FLAGS / 256) & 0xFF;
@@ -191,7 +157,6 @@ final class ABogusGenerator {
     for (int i = 0; i < detectLe.length; i++) {
       fields[fieldIndex("L" + (44 + i))] = detectLe[i];
     }
-    // 机器人检测标签 L40..L43 恒为 0，无需写入
     int[] inkLe = leBytes(ink, 6);
     for (int i = 0; i < inkLe.length; i++) {
       fields[fieldIndex("L" + (60 + i))] = inkLe[i];
@@ -209,7 +174,6 @@ final class ABogusGenerator {
     for (int i = 0; i < QUERY_CHAIN_SLOTS.length; i++) {
       fields[fieldIndex(QUERY_CHAIN_SLOTS[i])] = queryChain[i];
     }
-    // GET 请求无 body，body 摘要链恒为空字符串的摘要
     int[] bodyChain = chainBytes(digestOf(""), BODY_CHAIN_INDICES, BODY_CHAIN_CANARY);
     for (int i = 0; i < BODY_CHAIN_SLOTS.length; i++) {
       fields[fieldIndex(BODY_CHAIN_SLOTS[i])] = bodyChain[i];
@@ -310,30 +274,25 @@ final class ABogusGenerator {
     };
   }
 
-  /** fn144：超过 109 时强制为奇数，因此 110..240 中有一半不可达 */
   private static int probeNoise(Random rng) {
     int value = (int) (rng.nextDouble() * 240);
     return value > 109 ? value + value % 2 + 1 : value;
   }
 
-  /** fn145："绊线全部存在且已锁定"，叠加真实噪声 */
   private static int tripwireNoise(Random rng) {
     return ((int) (rng.nextDouble() * 255) & TRIPWIRE_FREE) | TRIPWIRE_SET;
   }
 
-  /** fn143：伪装成噪声的浏览器家族报告（Chrome 桌面端基值为 0）。 */
   private static int headerNoise(Random rng) {
     return (int) (rng.nextDouble() * 40) & 0xFF;
   }
 
   private static byte[] expandNoise(byte[] body, Random rng) {
-    // 每 3 字节扩为 4 字节，尾部不足 3 字节的分组按 SDK 的尾部分支处理
     byte[] out = new byte[body.length / 3 * 4 + body.length % 3];
     int size = 0;
     for (int offset = 0; offset < body.length; offset += 3) {
       int remaining = body.length - offset;
       if (remaining < 3) {
-        // SDK 的尾部分支：本实现的载荷长度恒为 3 的倍数，仅为对齐字节码保留
         out[size++] = body[offset];
         if (remaining > 1 && (body[offset + 1] & 0xFF) != 0) {
           out[size++] = body[offset + 1];
@@ -353,7 +312,6 @@ final class ABogusGenerator {
     return result;
   }
 
-  /** SDK 的 RC4，并非标准 RC4：S 盒降序初始化，密钥调度使用乘法 */
   private static byte[] rc4(byte[] key, byte[] data) {
     int[] intKey = new int[key.length];
     for (int i = 0; i < key.length; i++) {

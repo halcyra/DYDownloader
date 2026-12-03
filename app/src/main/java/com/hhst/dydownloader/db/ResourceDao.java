@@ -16,6 +16,15 @@ public interface ResourceDao {
   @Query("SELECT * FROM resources WHERE id = :id LIMIT 1")
   ResourceEntity getById(long id);
 
+  @Query("SELECT * FROM resources WHERE id IN (:ids)")
+  List<ResourceEntity> getByIds(List<Long> ids);
+
+  @Query("SELECT * FROM resources WHERE parentId IN (:parentIds)")
+  List<ResourceEntity> getByParentIds(List<Long> parentIds);
+
+  @Query("SELECT * FROM resources WHERE platform = :platform AND sourceKey IN (:sourceKeys)")
+  List<ResourceEntity> getBySourceKeys(Platform platform, List<String> sourceKeys);
+
   @Query("SELECT * FROM resources WHERE platform = :platform AND sourceKey = :sourceKey LIMIT 1")
   ResourceEntity getBySourceKey(Platform platform, String sourceKey);
 

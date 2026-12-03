@@ -11,7 +11,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase;
 
 @Database(
     entities = {ResourceEntity.class, DownloadTaskEntity.class},
-    version = 8,
+    version = 9,
     exportSchema = false)
 @TypeConverters({Converters.class})
 public abstract class AppDatabase extends RoomDatabase {
@@ -163,9 +163,17 @@ public abstract class AppDatabase extends RoomDatabase {
           database.execSQL("ALTER TABLE download_tasks ADD COLUMN authorNickname TEXT");
         }
       };
+  private static final Migration MIGRATION_8_9 =
+      new Migration(8, 9) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+          database.execSQL("ALTER TABLE resources ADD COLUMN authorSecUserId TEXT");
+          database.execSQL("ALTER TABLE download_tasks ADD COLUMN authorSecUserId TEXT");
+        }
+      };
   static final Migration[] ALL_MIGRATIONS = {
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
-    MIGRATION_7_8
+    MIGRATION_7_8, MIGRATION_8_9
   };
   private static volatile AppDatabase instance;
 

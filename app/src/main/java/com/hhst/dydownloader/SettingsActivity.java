@@ -4,8 +4,8 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.TextView;
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.textfield.TextInputEditText;
 import com.hhst.dydownloader.model.Platform;
@@ -16,8 +16,9 @@ import java.util.concurrent.Executors;
 public class SettingsActivity extends AppCompatActivity {
   private final ExecutorService cacheExecutor = Executors.newSingleThreadExecutor();
   private TextView currentLanguage, cacheText, cookieStatus, downloadSubdirectoriesSummary,
-      fileNamingSummary;
-  private MaterialSwitch downloadSubdirectoriesSwitch;
+      clipboardAutoOpenSummary, fileNamingSummary;
+  private MaterialSwitch downloadSubdirectoriesSwitch, clipboardAutoOpenSwitch;
+  private boolean updatingSwitches;
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
@@ -44,20 +45,24 @@ public class SettingsActivity extends AppCompatActivity {
     cookieStatus = findViewById(R.id.cookieStatus);
     downloadSubdirectoriesSummary = findViewById(R.id.downloadSubdirectoriesSummary);
     downloadSubdirectoriesSwitch = findViewById(R.id.downloadSubdirectoriesSwitch);
+    clipboardAutoOpenSummary = findViewById(R.id.clipboardAutoOpenSummary);
+    clipboardAutoOpenSwitch = findViewById(R.id.clipboardAutoOpenSwitch);
     fileNamingSummary = findViewById(R.id.fileNamingSummary);
 
     findViewById(R.id.layoutLanguage).setOnClickListener(v -> showLanguageDialog());
-    findViewById(R.id.layoutDownloadSubdirectories)
-        .setOnClickListener(
-            v -> {
-              boolean enabled = !downloadSubdirectoriesSwitch.isChecked();
-              AppPrefs.setUseDownloadSubdirectories(this, enabled);
-              updateDownloadSubdirectorySetting();
-            });
-    downloadSubdirectoriesSwitch.setOnCheckedChangeListener(
-        (buttonView, isChecked) -> {
-          AppPrefs.setUseDownloadSubdirectories(this, isChecked);
+    bindSwitchRow(
+        R.id.layoutDownloadSubdirectories,
+        downloadSubdirectoriesSwitch,
+        enabled -> {
+          AppPrefs.setUseDownloadSubdirectories(this, enabled);
           updateDownloadSubdirectorySetting();
+        });
+    bindSwitchRow(
+        R.id.layoutClipboardAutoOpen,
+        clipboardAutoOpenSwitch,
+        enabled -> {
+          AppPrefs.setAutoOpenClipboardLink(this, enabled);
+          updateClipboardAutoOpenSetting();
         });
     findViewById(R.id.layoutFileNaming).setOnClickListener(v -> showFileNameTemplateDialog());
     findViewById(R.id.layoutClearCache).setOnClickListener(v -> showClearCacheDialog());
@@ -75,6 +80,7 @@ public class SettingsActivity extends AppCompatActivity {
     updateCurrentLanguage();
     updateCookieStatus();
     updateDownloadSubdirectorySetting();
+    updateClipboardAutoOpenSetting();
     updateFileNameTemplate();
     updateCacheSize();
   }
@@ -89,7 +95,7 @@ public class SettingsActivity extends AppCompatActivity {
     View view = getLayoutInflater().inflate(R.layout.dialog_file_name_template, null);
     var input = (TextInputEditText) view.findViewById(R.id.fileNameTemplateInput);
     input.setText(AppPrefs.getFileNameTemplate(this));
-    new AlertDialog.Builder(this)
+    new MaterialAlertDialogBuilder(this)
         .setTitle(R.string.file_naming)
         .setView(view)
         .setPositiveButton(
@@ -126,7 +132,7 @@ public class SettingsActivity extends AppCompatActivity {
         break;
       }
     }
-    new AlertDialog.Builder(this)
+    new MaterialAlertDialogBuilder(this)
         .setTitle(R.string.language)
         .setSingleChoiceItems(
             langs,
@@ -145,7 +151,7 @@ public class SettingsActivity extends AppCompatActivity {
   }
 
   private void showClearCacheDialog() {
-    new AlertDialog.Builder(this)
+    new MaterialAlertDialogBuilder(this)
         .setTitle(R.string.clear_cache)
         .setMessage(R.string.clear_cache_confirm)
         .setPositiveButton(
@@ -184,32 +190,53 @@ public class SettingsActivity extends AppCompatActivity {
     if (cookieStatus == null) {
       return;
     }
-    boolean hasAuthenticated =
-        AppPrefs.hasAuthenticatedCookie(this, Platform.DOUYIN)
-            || AppPrefs.hasAuthenticatedCookie(this, Platform.TIKTOK);
-    boolean hasConfigured =
-        AppPrefs.hasConfiguredCookie(this, Platform.DOUYIN)
-            || AppPrefs.hasConfiguredCookie(this, Platform.TIKTOK);
-    int statusResId =
-        hasAuthenticated
-            ? R.string.settings_status_set
-            : hasConfigured
-                ? R.string.settings_status_request_only
-                : R.string.settings_status_unset;
-    cookieStatus.setText(statusResId);
+    cookieStatus.setText(
+        AppPrefs.resolveCookieStatusResId(this, Platform.DOUYIN, Platform.TIKTOK));
+  }
+
+  private void bindSwitchRow(
+      int rowId, MaterialSwitch toggle, java.util.function.Consumer<Boolean> onToggle) {
+    findViewById(rowId)
+        .setOnClickListener(v -> onToggle.accept(!toggle.isChecked()));
+    toggle.setOnCheckedChangeListener(
+        (buttonView, isChecked) -> {
+          if (!updatingSwitches) {
+            onToggle.accept(isChecked);
+          }
+        });
+  }
+
+  private void updateSwitchRow(
+      MaterialSwitch toggle, TextView summary, boolean enabled, int summaryOn, int summaryOff) {
+    if (toggle == null || summary == null) {
+      return;
+    }
+    if (toggle.isChecked() != enabled) {
+      updatingSwitches = true;
+      try {
+        toggle.setChecked(enabled);
+      } finally {
+        updatingSwitches = false;
+      }
+    }
+    summary.setText(enabled ? summaryOn : summaryOff);
   }
 
   private void updateDownloadSubdirectorySetting() {
-    if (downloadSubdirectoriesSwitch == null || downloadSubdirectoriesSummary == null) {
-      return;
-    }
-    boolean enabled = AppPrefs.shouldUseDownloadSubdirectories(this);
-    if (downloadSubdirectoriesSwitch.isChecked() != enabled) {
-      downloadSubdirectoriesSwitch.setChecked(enabled);
-    }
-    downloadSubdirectoriesSummary.setText(
-        enabled
-            ? R.string.download_subdirectories_summary_on
-            : R.string.download_subdirectories_summary_off);
+    updateSwitchRow(
+        downloadSubdirectoriesSwitch,
+        downloadSubdirectoriesSummary,
+        AppPrefs.shouldUseDownloadSubdirectories(this),
+        R.string.download_subdirectories_summary_on,
+        R.string.download_subdirectories_summary_off);
+  }
+
+  private void updateClipboardAutoOpenSetting() {
+    updateSwitchRow(
+        clipboardAutoOpenSwitch,
+        clipboardAutoOpenSummary,
+        AppPrefs.shouldAutoOpenClipboardLink(this),
+        R.string.clipboard_auto_open_summary_on,
+        R.string.clipboard_auto_open_summary_off);
   }
 }

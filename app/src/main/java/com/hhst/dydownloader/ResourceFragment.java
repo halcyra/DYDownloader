@@ -42,6 +42,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -76,6 +77,9 @@ public class ResourceFragment extends Fragment
   private final List<ResourceItem> allResourceList = new ArrayList<>();
   private List<ResourceItem> resourceList = new ArrayList<>();
   private String title, referrer = ResourceActivity.REFERRER_RESOURCE;
+  private String authorNickname = "";
+  private String authorSecUserId = "";
+  private Platform authorPlatform = Platform.DOUYIN;
   private String screenKey;
   private String snapshotToken;
   private ResourceAdapter adapter;
@@ -84,7 +88,9 @@ public class ResourceFragment extends Fragment
   private String shareLink;
   private long resourceId = -1L;
   private ExecutorService loadExecutor;
-  private CompletableFuture<?> inFlightLoad;
+  private final List<CompletableFuture<ProbeResult>> activeProbeFutures = new ArrayList<>();
+  private CompletableFuture<?> resolveFuture;
+  private volatile DouyinDownloader activeDouyinDownloader;
   private int loadGeneration = 0;
   private int mediaStateGeneration = 0;
   private ExecutorService dbExecutor;
@@ -192,9 +198,9 @@ public class ResourceFragment extends Fragment
   public void onDestroyView() {
     loadGeneration++;
     mediaStateGeneration++;
-    if (inFlightLoad != null) {
-      inFlightLoad.cancel(true);
-      inFlightLoad = null;
+    cancelInFlightLoad();
+    if (getActivity() instanceof ResourceActivity activity) {
+      activity.setPagingActive(false);
     }
     adapter = null;
     filterGroup = null;
@@ -209,10 +215,7 @@ public class ResourceFragment extends Fragment
   @Override
   public void onDestroy() {
     destroyed.set(true);
-    if (inFlightLoad != null) {
-      inFlightLoad.cancel(true);
-      inFlightLoad = null;
-    }
+    cancelInFlightLoad();
     if (loadExecutor != null) {
       loadExecutor.shutdownNow();
       loadExecutor = null;
@@ -248,8 +251,11 @@ public class ResourceFragment extends Fragment
   @Override
   public void onResume() {
     super.onResume();
-    if (getActivity() instanceof ResourceActivity && title != null) {
-      ((ResourceActivity) getActivity()).setResourceTitle(title);
+    if (getActivity() instanceof ResourceActivity activity) {
+      if (title != null) {
+        activity.setResourceTitle(title);
+      }
+      updateAuthorEntry();
     }
     refreshQueueState(true);
   }
@@ -318,9 +324,7 @@ public class ResourceFragment extends Fragment
       return;
     }
 
-    if (inFlightLoad != null) {
-      inFlightLoad.cancel(true);
-    }
+    cancelInFlightLoad();
 
     final int generation = ++loadGeneration;
     ResourceProbeRouter.Plan probePlan = ResourceProbeRouter.plan(text);
@@ -329,8 +333,57 @@ public class ResourceFragment extends Fragment
       return;
     }
     String cookie = AppPrefs.getCookie(requireContext(), probePlan.platform());
+    if (probePlan.platform() == Platform.DOUYIN && probePlan.probeKinds().size() > 1) {
+      DouyinDownloader downloader = new DouyinDownloader(cookie);
+      activeDouyinDownloader = downloader;
+      resolveFuture =
+          CompletableFuture.runAsync(
+              () -> {
+                if (destroyed.get() || generation != loadGeneration) {
+                  return;
+                }
+                String resolvedUrl = "";
+                try {
+                  resolvedUrl = downloader.resolveShareUrl(text);
+                } catch (Exception ignored) {
+                }
+                if (destroyed.get() || generation != loadGeneration) {
+                  return;
+                }
+                ResourceProbeRouter.Plan refined =
+                    resolvedUrl.isBlank()
+                        ? ResourceProbeRouter.Plan.unsupported()
+                        : ResourceProbeRouter.plan(resolvedUrl);
+                ResourceProbeRouter.Plan effectivePlan =
+                    refined.supported() && refined.probeKinds().size() == 1 ? refined : probePlan;
+                String effectiveText =
+                    refined.supported() && refined.probeKinds().size() == 1 ? resolvedUrl : text;
+                runProbePlan(effectiveText, effectivePlan, cookie, downloader, exec, generation);
+              },
+              exec);
+      return;
+    }
+    DouyinDownloader douyinDownloader =
+        probePlan.platform() == Platform.DOUYIN ? new DouyinDownloader(cookie) : null;
+    activeDouyinDownloader = douyinDownloader;
+    runProbePlan(text, probePlan, cookie, douyinDownloader, exec, generation);
+  }
+
+  private void runProbePlan(
+      String text,
+      ResourceProbeRouter.Plan probePlan,
+      String cookie,
+      DouyinDownloader douyinDownloader,
+      ExecutorService exec,
+      int generation) {
+    AtomicBoolean streamedAccount = new AtomicBoolean(false);
     List<CompletableFuture<ProbeResult>> probeFutures =
-        createProbeFutures(text, probePlan, cookie, exec);
+        createProbeFutures(
+            text, probePlan, cookie, douyinDownloader, exec, generation, streamedAccount);
+    synchronized (activeProbeFutures) {
+      activeProbeFutures.clear();
+      activeProbeFutures.addAll(probeFutures);
+    }
     AtomicBoolean resolved = new AtomicBoolean(false);
     AtomicInteger completed = new AtomicInteger(0);
 
@@ -347,6 +400,7 @@ public class ResourceFragment extends Fragment
             if (result != null && !result.profiles().isEmpty()) {
               if (resolved.compareAndSet(false, true)) {
                 cancelOtherProbes(probeFutures, probeFuture);
+                activeDouyinDownloader = null;
                 applyLoadedProfiles(result.profiles(), result.rootType(), generation);
               }
               return;
@@ -356,10 +410,29 @@ public class ResourceFragment extends Fragment
               return;
             }
 
+            activeDouyinDownloader = null;
+            if (streamedAccount.get()) {
+              mainHandler.post(
+                  () -> {
+                    if (destroyed.get() || generation != loadGeneration || !isAdded()) {
+                      return;
+                    }
+                    clearCompletedProbes();
+                    if (loadingProgress != null) {
+                      loadingProgress.setVisibility(View.GONE);
+                    }
+                    if (getActivity() instanceof ResourceActivity activity) {
+                      activity.setPagingActive(false);
+                    }
+                  });
+              return;
+            }
+
             AggregatedProfiles aggregated = mergeProbeResults(probeFutures);
             if (aggregated.profiles().isEmpty()) {
               if (aggregated.failed()) {
-                showShareLinkLoadFailed(generation, probePlan.platform());
+                showShareLinkLoadFailed(
+                    generation, probePlan.platform(), probePlan.kind(), aggregated.error());
               } else {
                 showNoWorksFound(generation);
               }
@@ -371,19 +444,55 @@ public class ResourceFragment extends Fragment
             }
           });
     }
-
-    inFlightLoad = CompletableFuture.allOf(probeFutures.toArray(new CompletableFuture[0]));
   }
 
   private List<CompletableFuture<ProbeResult>> createProbeFutures(
-      String text, ResourceProbeRouter.Plan probePlan, String cookie, ExecutorService exec) {
+      String text,
+      ResourceProbeRouter.Plan probePlan,
+      String cookie,
+      DouyinDownloader douyinDownloader,
+      ExecutorService exec,
+      int generation,
+      AtomicBoolean streamedAccount) {
     if (probePlan.platform() == Platform.TIKTOK) {
       TikTokDownloader downloader = new TikTokDownloader(cookie);
       return submitProbeFutures(
           probePlan.probeKinds(), exec, kind -> probe(kind, text, downloader));
     }
-    DouyinDownloader downloader = new DouyinDownloader(cookie);
-    return submitProbeFutures(probePlan.probeKinds(), exec, kind -> probe(kind, text, downloader));
+    DouyinDownloader downloader =
+        douyinDownloader != null ? douyinDownloader : new DouyinDownloader(cookie);
+    boolean allowStreaming = probePlan.probeKinds().size() == 1;
+    return submitProbeFutures(
+        probePlan.probeKinds(),
+        exec,
+        kind -> probe(kind, text, cookie, downloader, allowStreaming, generation, streamedAccount));
+  }
+
+  private void cancelInFlightLoad() {
+    if (resolveFuture != null) {
+      resolveFuture.cancel(true);
+      resolveFuture = null;
+    }
+    List<CompletableFuture<ProbeResult>> snapshot;
+    synchronized (activeProbeFutures) {
+      snapshot = new ArrayList<>(activeProbeFutures);
+      activeProbeFutures.clear();
+    }
+    for (CompletableFuture<ProbeResult> future : snapshot) {
+      future.cancel(true);
+    }
+    DouyinDownloader downloader = activeDouyinDownloader;
+    activeDouyinDownloader = null;
+    if (downloader != null) {
+      downloader.cancel();
+    }
+  }
+
+  private void clearCompletedProbes() {
+    resolveFuture = null;
+    synchronized (activeProbeFutures) {
+      activeProbeFutures.clear();
+    }
   }
 
   private List<CompletableFuture<ProbeResult>> submitProbeFutures(
@@ -393,10 +502,29 @@ public class ResourceFragment extends Fragment
         .collect(Collectors.toList());
   }
 
-  private ProbeResult probe(LinkKind kind, String text, DouyinDownloader downloader) {
+  private ProbeResult probe(
+      LinkKind kind,
+      String text,
+      String cookie,
+      DouyinDownloader downloader,
+      boolean allowStreaming,
+      int generation,
+      AtomicBoolean streamedAccount) {
     return switch (kind) {
       case ACCOUNT ->
-          probeCollection(text, "Account probe failed for ", downloader::collectAccountWorksInfo);
+          probeCollection(
+              text,
+              "Account probe failed for ",
+              share ->
+                  downloader.collectAccountWorksInfo(
+                      share,
+                      cookie,
+                      allowStreaming
+                          ? pageProfiles -> {
+                            streamedAccount.set(true);
+                            appendLoadedProfilesPage(pageProfiles, CardType.COLLECTION, generation);
+                          }
+                          : null));
       case MIX -> probeCollection(text, "Mix probe failed for ", downloader::collectMixWorksInfo);
       case WORK, UNKNOWN ->
           probeWork(text, "Single work probe failed for ", downloader::collectWorkInfo);
@@ -417,20 +545,20 @@ public class ResourceFragment extends Fragment
   private ProbeResult probeCollection(String text, String failurePrefix, ProfileListProbe probe) {
     try {
       List<AwemeProfile> result = probe.load(text);
-      return new ProbeResult(deduplicateProfiles(result), CardType.COLLECTION, false);
+      return new ProbeResult(deduplicateProfiles(result), CardType.COLLECTION, false, null);
     } catch (Exception e) {
       Log.d(TAG, failurePrefix + text, e);
-      return ProbeResult.failed(CardType.COLLECTION);
+      return ProbeResult.failed(CardType.COLLECTION, e);
     }
   }
 
   private ProbeResult probeWork(String text, String failurePrefix, ProfileProbe probe) {
     try {
       AwemeProfile result = probe.load(text);
-      return new ProbeResult(List.of(result), CardType.ALBUM, false);
+      return new ProbeResult(List.of(result), CardType.ALBUM, false, null);
     } catch (Exception e) {
       Log.d(TAG, failurePrefix + text, e);
-      return ProbeResult.failed(CardType.ALBUM);
+      return ProbeResult.failed(CardType.ALBUM, e);
     }
   }
 
@@ -449,12 +577,16 @@ public class ResourceFragment extends Fragment
     CardType rootType = CardType.ALBUM;
     Set<String> seenIds = new HashSet<>();
     boolean failed = false;
+    Throwable bestError = null;
     for (CompletableFuture<ProbeResult> future : probeFutures) {
       ProbeResult result;
       try {
         result = future.getNow(null);
       } catch (RuntimeException e) {
         failed = true;
+        if (bestError == null) {
+          bestError = e.getCause() != null ? e.getCause() : e;
+        }
         continue;
       }
       if (result == null) {
@@ -462,6 +594,11 @@ public class ResourceFragment extends Fragment
         continue;
       }
       failed |= result.failed();
+      if (result.error() != null) {
+        if (bestError == null || result.error() instanceof DouyinDownloader.FilterException) {
+          bestError = result.error();
+        }
+      }
       if (result.profiles().isEmpty()) {
         continue;
       }
@@ -476,7 +613,7 @@ public class ResourceFragment extends Fragment
         }
       }
     }
-    return new AggregatedProfiles(merged, rootType, failed);
+    return new AggregatedProfiles(merged, rootType, failed, bestError);
   }
 
   private List<AwemeProfile> deduplicateProfiles(List<AwemeProfile> profiles) {
@@ -497,25 +634,69 @@ public class ResourceFragment extends Fragment
     return deduplicated;
   }
 
-  private void applyLoadedProfiles(
-      List<AwemeProfile> allProfiles, CardType rootType, int generation) {
-    if (allProfiles == null || allProfiles.isEmpty()) {
-      showNoWorksFound(generation);
+  private void appendLoadedProfilesPage(
+      List<AwemeProfile> pageProfiles, CardType rootType, int generation) {
+    if (pageProfiles == null || pageProfiles.isEmpty()) {
       return;
     }
+    String resultTitle = resolveAccountTitle(pageProfiles, "");
+    String downloadGroupDir =
+        StoragePathUtils.joinSegments(resolveAccountTitle(pageProfiles, resultTitle));
+    List<ResourceItem> pageItems = buildResourceItems(pageProfiles, rootType, downloadGroupDir);
+    if (pageItems.isEmpty()) {
+      return;
+    }
+    mainHandler.post(
+        () -> {
+          if (destroyed.get() || generation != loadGeneration || !isAdded() || getView() == null) {
+            return;
+          }
+          loadingProgress.setVisibility(View.GONE);
+          if ((title == null || title.isBlank()) && !resultTitle.isBlank()) {
+            title = resultTitle;
+          }
+          Set<String> existingKeys = new HashSet<>(allResourceList.size());
+          for (ResourceItem existing : allResourceList) {
+            if (existing != null) {
+              existingKeys.add(existing.key());
+            }
+          }
+          for (ResourceItem item : pageItems) {
+            if (item != null && existingKeys.add(item.key())) {
+              allResourceList.add(item);
+            }
+          }
+          screenKey = ResourceScreenStore.replace(screenKey, allResourceList);
+          Bundle args = getArguments();
+          if (args != null) {
+            args.putString(ARG_SCREEN_KEY, screenKey);
+            if (!resultTitle.isBlank()) {
+              args.putString("title", title);
+            }
+          }
+          if (getActivity() instanceof ResourceActivity activity) {
+            if (title != null && !title.isBlank()) {
+              activity.setResourceTitle(title);
+            }
+            activity.setPagingActive(true);
+            syncCommonAuthorFromItems(allResourceList);
+            updateAuthorEntry();
+          }
+          applyResourceFilter();
+        });
+  }
 
-    String resultTitle = resolveLoadedTitle(allProfiles);
-    String downloadGroupDir = resolveDownloadGroupDir(allProfiles, resultTitle);
-
-    List<ResourceItem> items = new ArrayList<>(allProfiles.size());
-    for (AwemeProfile profile : allProfiles) {
+  private List<ResourceItem> buildResourceItems(
+      List<AwemeProfile> profiles, CardType rootType, String downloadGroupDir) {
+    List<ResourceItem> items = new ArrayList<>(profiles.size());
+    for (AwemeProfile profile : profiles) {
       String desc = profile.desc();
       if (desc == null || desc.isEmpty()) {
         desc = profile.awemeId();
       }
       List<ResourceItem> children = createChildItems(profile, desc, downloadGroupDir);
       boolean isLeaf = children.isEmpty();
-      ResourceItem item =
+      items.add(
           new ResourceItem(
               profile.platform(),
               null,
@@ -533,15 +714,29 @@ public class ResourceFragment extends Fragment
               profile.downloadUrls(),
               profile.mediaType() == MediaType.IMAGE,
               "",
-              downloadGroupDir);
-      items.add(item);
+              downloadGroupDir,
+              profile.authorSecUserId()));
     }
+    return items;
+  }
+
+  private void applyLoadedProfiles(
+      List<AwemeProfile> allProfiles, CardType rootType, int generation) {
+    if (allProfiles == null || allProfiles.isEmpty()) {
+      showNoWorksFound(generation);
+      return;
+    }
+
+    String resultTitle = resolveLoadedTitle(allProfiles);
+    String downloadGroupDir = resolveDownloadGroupDir(allProfiles, resultTitle);
+    List<ResourceItem> items = buildResourceItems(allProfiles, rootType, downloadGroupDir);
 
     List<ResourceItem> displayItems = items;
     if (items.size() == 1
         && !items.get(0).isLeaf()
         && items.get(0).children() != null
-        && !items.get(0).children().isEmpty()) {
+        && !items.get(0).children().isEmpty()
+        && resolveShareLinkKind() != LinkKind.ACCOUNT) {
       displayItems = items.get(0).children();
     }
 
@@ -552,13 +747,27 @@ public class ResourceFragment extends Fragment
           if (destroyed.get() || generation != loadGeneration || !isAdded() || getView() == null) {
             return;
           }
-          inFlightLoad = null;
+          clearCompletedProbes();
           loadingProgress.setVisibility(View.GONE);
           title = finalTitle;
 
-          selectedKeys.clear();
-          allResourceList.clear();
-          allResourceList.addAll(finalItems);
+          Set<String> existingKeys = new HashSet<>(allResourceList.size());
+          for (ResourceItem existing : allResourceList) {
+            if (existing != null) {
+              existingKeys.add(existing.key());
+            }
+          }
+          if (allResourceList.isEmpty() || resolveShareLinkKind() != LinkKind.ACCOUNT) {
+            selectedKeys.clear();
+            allResourceList.clear();
+            allResourceList.addAll(finalItems);
+          } else {
+            for (ResourceItem item : finalItems) {
+              if (item != null && existingKeys.add(item.key())) {
+                allResourceList.add(item);
+              }
+            }
+          }
           screenKey = ResourceScreenStore.replace(screenKey, allResourceList);
 
           Bundle args = getArguments();
@@ -567,8 +776,11 @@ public class ResourceFragment extends Fragment
             args.putString("title", title);
           }
 
-          if (getActivity() instanceof ResourceActivity) {
-            ((ResourceActivity) getActivity()).setResourceTitle(title);
+          if (getActivity() instanceof ResourceActivity activity) {
+            activity.setResourceTitle(title);
+            activity.setPagingActive(false);
+            syncCommonAuthorFromItems(allResourceList);
+            updateAuthorEntry();
           }
           applyResourceFilter();
         });
@@ -719,7 +931,7 @@ public class ResourceFragment extends Fragment
           if (destroyed.get() || generation != loadGeneration || !isAdded() || getView() == null) {
             return;
           }
-          inFlightLoad = null;
+          clearCompletedProbes();
           loadingProgress.setVisibility(View.GONE);
           updateEmptyView();
           String safeMessage =
@@ -740,7 +952,7 @@ public class ResourceFragment extends Fragment
           if (destroyed.get() || generation != loadGeneration || !isAdded() || getView() == null) {
             return;
           }
-          inFlightLoad = null;
+          clearCompletedProbes();
           loadingProgress.setVisibility(View.GONE);
           updateEmptyView();
           Toast.makeText(getContext(), R.string.invalid_supported_link, Toast.LENGTH_SHORT).show();
@@ -753,14 +965,15 @@ public class ResourceFragment extends Fragment
           if (destroyed.get() || generation != loadGeneration || !isAdded() || getView() == null) {
             return;
           }
-          inFlightLoad = null;
+          clearCompletedProbes();
           loadingProgress.setVisibility(View.GONE);
           updateEmptyView();
           Toast.makeText(getContext(), R.string.resource_no_works_found, Toast.LENGTH_SHORT).show();
         });
   }
 
-  private void showShareLinkLoadFailed(int generation, Platform platform) {
+  private void showShareLinkLoadFailed(
+      int generation, Platform platform, LinkKind kind, Throwable error) {
     if (platform == null) {
       showUnsupportedLink(generation);
       return;
@@ -770,23 +983,37 @@ public class ResourceFragment extends Fragment
           if (destroyed.get() || generation != loadGeneration || !isAdded() || getView() == null) {
             return;
           }
-          inFlightLoad = null;
+          clearCompletedProbes();
           loadingProgress.setVisibility(View.GONE);
           updateEmptyView();
-          boolean hasCookie = AppPrefs.hasConfiguredCookie(requireContext(), platform);
           String platformName =
               getString(
                   platform == Platform.TIKTOK
                       ? R.string.cookies_platform_tiktok
                       : R.string.cookies_platform_douyin);
+          String message;
+          if (error instanceof DouyinDownloader.FilterException filterEx
+              && !filterEx.getFilterReason().isBlank()) {
+            message =
+                getString(
+                    R.string.resource_load_filtered_hint,
+                    platformName,
+                    filterEx.getFilterReason());
+          } else if (kind == LinkKind.ACCOUNT
+              && !AppPrefs.hasAuthenticatedCookie(requireContext(), platform)) {
+            message = getString(R.string.resource_login_required_hint, platformName);
+          } else {
+            boolean hasCookie = AppPrefs.hasConfiguredCookie(requireContext(), platform);
+            message =
+                getString(
+                    hasCookie
+                        ? R.string.resource_update_cookies_hint
+                        : R.string.resource_set_cookies_hint,
+                    platformName);
+          }
           new MaterialAlertDialogBuilder(requireContext())
               .setTitle(R.string.resource_load_failed_title)
-              .setMessage(
-                  getString(
-                      hasCookie
-                          ? R.string.resource_update_cookies_hint
-                          : R.string.resource_set_cookies_hint,
-                      platformName))
+              .setMessage(message)
               .setPositiveButton(
                   R.string.resource_open_cookies,
                   (dialog, which) ->
@@ -845,6 +1072,16 @@ public class ResourceFragment extends Fragment
                   loadingProgress.setVisibility(View.GONE);
                   allResourceList.clear();
                   allResourceList.addAll(finalItems);
+                  if (target.type != CardType.COLLECTION
+                      && target.authorSecUserId != null
+                      && !target.authorSecUserId.isBlank()) {
+                    authorPlatform = target.platform;
+                    authorNickname = target.authorNickname;
+                    authorSecUserId = target.authorSecUserId.trim();
+                  } else {
+                    syncCommonAuthorFromItems(allResourceList);
+                  }
+                  updateAuthorEntry();
                   screenKey = ResourceScreenStore.replace(screenKey, allResourceList);
                   Bundle args = getArguments();
                   if (args != null) {
@@ -868,12 +1105,10 @@ public class ResourceFragment extends Fragment
       return;
     }
     if (item.children() != null && !item.children().isEmpty()) {
-      if (!isFromHome()
+      if (item.type() != CardType.COLLECTION
           && item.children().size() == 1
-          && item.children().get(0).isLeaf()
-          && !item.imagePost()
-          && shouldOpenPreview(item.children().get(0))) {
-        openPreview(item.children().get(0));
+          && PreviewActivity.canPreview(item.children().get(0))) {
+        PreviewActivity.launch(requireContext(), item.children().get(0), item.children());
         return;
       }
       ((ResourceActivity) getActivity())
@@ -885,14 +1120,20 @@ public class ResourceFragment extends Fragment
         && item.downloadUrls() != null
         && !item.downloadUrls().isEmpty()) {
       List<ResourceItem> reconstructedChildren = createPhotoItems(item);
+      if (reconstructedChildren.size() == 1
+          && PreviewActivity.canPreview(reconstructedChildren.get(0))) {
+        PreviewActivity.launch(
+            requireContext(), reconstructedChildren.get(0), reconstructedChildren);
+        return;
+      }
       if (!reconstructedChildren.isEmpty()) {
         ((ResourceActivity) getActivity())
             .navigateToChildFragment(reconstructedChildren, item.text(), referrer, item.id());
         return;
       }
     }
-    if (shouldOpenPreview(item)) {
-      openPreview(item);
+    if (PreviewActivity.canPreview(item)) {
+      PreviewActivity.launch(requireContext(), item, resourceList);
       return;
     }
     if (item.id() != null && !item.isLeaf()) {
@@ -904,107 +1145,48 @@ public class ResourceFragment extends Fragment
     }
   }
 
-  private void openPreview(ResourceItem item) {
-    String source = resolvePreviewSource(item);
-    if (source == null || source.isBlank()) {
+  private void syncCommonAuthorFromItems(List<ResourceItem> items) {
+    authorSecUserId = "";
+    authorNickname = "";
+    authorPlatform = Platform.DOUYIN;
+    if (items == null || items.isEmpty()) {
       return;
     }
-    boolean isLiveItem = SourceKeyUtils.liveIndex(item.sourceKey()) >= 0;
-    boolean previewAsVideo =
-        isVideoItem(item)
-            || (!isLiveItem
-                && item.type() != CardType.PHOTO
-                && MediaSourceUtils.isLikelyVideoSource(source));
-    String type = previewAsVideo ? "video" : "image";
-    Intent intent =
-        new Intent(requireContext(), PreviewActivity.class)
-            .putExtra(PreviewActivity.EXTRA_TITLE, item.text())
-            .putExtra(PreviewActivity.EXTRA_TYPE, type)
-            .putExtra(PreviewActivity.EXTRA_SOURCE, source);
-    if ("image".equals(type)) {
-      ArrayList<String> imageSources = new ArrayList<>();
-      ArrayList<String> liveSources = new ArrayList<>();
-      int initialIndex = 0;
-      for (ResourceItem candidate : resourceList) {
-        if (candidate == null || candidate.type() != CardType.PHOTO) {
-          continue;
-        }
-        String candidateSource = resolveStillPreviewSource(candidate);
-        if (candidateSource == null || candidateSource.isBlank()) {
-          continue;
-        }
-        if (candidate.key().equals(item.key())) {
-          initialIndex = imageSources.size();
-        }
-        imageSources.add(candidateSource);
-        liveSources.add(resolveLivePreviewSource(candidate));
+    String commonSec = null;
+    String commonName = "";
+    Platform commonPlatform = null;
+    for (ResourceItem item : items) {
+      if (item == null || item.authorSecUserId() == null || item.authorSecUserId().isBlank()) {
+        continue;
       }
-      if (!imageSources.isEmpty()) {
-        intent.putExtra(PreviewActivity.EXTRA_SOURCE, imageSources.get(initialIndex));
-        intent.putStringArrayListExtra(PreviewActivity.EXTRA_IMAGE_SOURCES, imageSources);
-        intent.putStringArrayListExtra(PreviewActivity.EXTRA_LIVE_SOURCES, liveSources);
-        intent.putExtra(PreviewActivity.EXTRA_INITIAL_INDEX, initialIndex);
+      String sec = item.authorSecUserId().trim();
+      if (commonSec == null) {
+        commonSec = sec;
+        commonName = item.authorNickname();
+        commonPlatform = item.platform();
+      } else if (!Objects.equals(commonSec, sec) || commonPlatform != item.platform()) {
+        return;
       }
     }
-    startActivity(intent);
+    if (commonSec != null) {
+      authorSecUserId = commonSec;
+      authorNickname = commonName;
+      authorPlatform = commonPlatform == null ? Platform.DOUYIN : commonPlatform;
+    }
   }
 
-  private String resolveStillPreviewSource(ResourceItem item) {
-    if (item == null) {
-      return "";
+  private void updateAuthorEntry() {
+    if (!(getActivity() instanceof ResourceActivity activity)) {
+      return;
     }
-    if (item.downloadPath() != null && !item.downloadPath().isBlank()) {
-      return item.downloadPath();
+    if (shareLink != null && !shareLink.isBlank() && resolveShareLinkKind() == LinkKind.ACCOUNT) {
+      activity.setAuthorEntry(null, null, null);
+      return;
     }
-    if (SourceKeyUtils.liveIndex(item.sourceKey()) >= 0
-        && item.thumbnailUrl() != null
-        && !item.thumbnailUrl().isBlank()) {
-      return item.thumbnailUrl();
+    if (authorSecUserId.isBlank()) {
+      syncCommonAuthorFromItems(allResourceList);
     }
-    String source = resolvePreviewSource(item);
-    if (!MediaSourceUtils.isLikelyVideoSource(source)) {
-      return source;
-    }
-    return item.thumbnailUrl() != null ? item.thumbnailUrl() : "";
-  }
-
-  private String resolveLivePreviewSource(ResourceItem item) {
-    if (item == null) {
-      return "";
-    }
-    if (item.downloadPath() != null && !item.downloadPath().isBlank()) {
-      return item.downloadPath();
-    }
-    if (SourceKeyUtils.liveIndex(item.sourceKey()) >= 0
-        && item.downloadUrls() != null
-        && !item.downloadUrls().isEmpty()) {
-      String candidate = item.downloadUrls().get(0);
-      return candidate == null ? "" : candidate.trim();
-    }
-    return "";
-  }
-
-  private String resolvePreviewSource(ResourceItem item) {
-    if (item == null) {
-      return "";
-    }
-    if (item.downloadPath() != null && !item.downloadPath().isBlank()) {
-      return item.downloadPath();
-    }
-    if (item.downloadUrls() != null && !item.downloadUrls().isEmpty()) {
-      return item.downloadUrls().get(0);
-    }
-    return item.thumbnailUrl();
-  }
-
-  private boolean shouldOpenPreview(ResourceItem item) {
-    return item != null
-        && item.isLeaf()
-        && (item.type() == CardType.PHOTO || item.type() == CardType.VIDEO);
-  }
-
-  private boolean isVideoItem(ResourceItem item) {
-    return item != null && item.type() == CardType.VIDEO;
+    activity.setAuthorEntry(authorPlatform, authorNickname, authorSecUserId);
   }
 
   private List<ResourceItem> createChildItems(
@@ -1040,7 +1222,8 @@ public class ResourceFragment extends Fragment
         downloadUrls,
         type == CardType.PHOTO,
         "",
-        storageDir);
+        storageDir,
+        profile.authorSecUserId());
   }
 
   private List<ResourceItem> createVideoItems(
@@ -1132,7 +1315,8 @@ public class ResourceFragment extends Fragment
               java.util.List.of(photoUrl),
               true,
               "",
-              storageDir));
+              storageDir,
+              parentItem.authorSecUserId()));
     }
     return photoItems;
   }
@@ -1252,7 +1436,8 @@ public class ResourceFragment extends Fragment
         item.downloadUrls(),
         item.imagePost(),
         item.downloadPath(),
-        relativeDir);
+        relativeDir,
+        item.authorSecUserId());
   }
 
   private String resolveDownloadStorageDir(ResourceItem item) {
@@ -1362,19 +1547,17 @@ public class ResourceFragment extends Fragment
 
     exec.execute(
         () -> {
-          Set<String> nextDownloadedKeys = new HashSet<>();
-          for (ResourceItem item : snapshot) {
-            if (item == null) {
-              continue;
-            }
-            if (dao != null) {
-              if (ResourceActions.hasCompleteLocalMedia(dao, item)) {
-                nextDownloadedKeys.add(item.key());
-              }
-              continue;
-            }
-            if (item.isLeaf() && item.downloadPath() != null && !item.downloadPath().isBlank()) {
-              if (StorageReferenceUtils.exists(null, item.downloadPath())) {
+          Set<String> nextDownloadedKeys;
+          if (dao != null) {
+            nextDownloadedKeys = ResourceActions.findDownloadedKeys(dao, snapshot);
+          } else {
+            nextDownloadedKeys = new HashSet<>();
+            for (ResourceItem item : snapshot) {
+              if (item != null
+                  && item.isLeaf()
+                  && item.downloadPath() != null
+                  && !item.downloadPath().isBlank()
+                  && StorageReferenceUtils.exists(null, item.downloadPath())) {
                 nextDownloadedKeys.add(item.key());
               }
             }
@@ -1503,18 +1686,20 @@ public class ResourceFragment extends Fragment
     ProbeResult run(LinkKind kind);
   }
 
-  private record ProbeResult(List<AwemeProfile> profiles, CardType rootType, boolean failed) {
+  private record ProbeResult(
+      List<AwemeProfile> profiles, CardType rootType, boolean failed, Throwable error) {
     private ProbeResult {
       profiles = profiles == null ? List.of() : List.copyOf(profiles);
       rootType = rootType == null ? CardType.ALBUM : rootType;
     }
 
-    static ProbeResult failed(CardType rootType) {
-      return new ProbeResult(List.of(), rootType, true);
+    static ProbeResult failed(CardType rootType, Throwable error) {
+      return new ProbeResult(List.of(), rootType, true, error);
     }
   }
 
-  private record AggregatedProfiles(List<AwemeProfile> profiles, CardType rootType, boolean failed) {
+  private record AggregatedProfiles(
+      List<AwemeProfile> profiles, CardType rootType, boolean failed, Throwable error) {
     private AggregatedProfiles {
       profiles = profiles == null ? List.of() : List.copyOf(profiles);
       rootType = rootType == null ? CardType.ALBUM : rootType;

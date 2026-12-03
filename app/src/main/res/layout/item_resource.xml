@@ -39,6 +39,23 @@
             app:layout_constraintTop_toTopOf="parent"
             app:tint="?attr/colorOnSurface" />
 
+        <TextView
+            android:id="@+id/resourceCountBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_preview_pill"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:paddingHorizontal="9dp"
+            android:textColor="@android:color/white"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="@id/resourceTypeIcon"
+            app:layout_constraintStart_toEndOf="@id/resourceTypeIcon"
+            app:layout_constraintTop_toTopOf="@id/resourceTypeIcon" />
+
         <FrameLayout
             android:id="@+id/resourceCheckContainer"
             android:layout_width="48dp"
@@ -65,12 +82,14 @@
             android:id="@+id/resourceText"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:background="?attr/colorSurfaceContainer"
+            android:background="@drawable/bg_resource_text_scrim"
             android:ellipsize="end"
             android:maxLines="2"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="6dp"
-            android:textColor="?attr/colorOnSurface"
+            android:paddingStart="10dp"
+            android:paddingTop="18dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="8dp"
+            android:textColor="@android:color/white"
             android:textSize="12sp"
             android:visibility="gone"
             app:layout_constraintBottom_toBottomOf="parent"

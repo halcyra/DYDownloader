@@ -2,6 +2,7 @@ package com.hhst.dydownloader.util;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileDescriptor;
@@ -26,6 +27,11 @@ public final class MotionPhotoWriter {
           Pattern.DOTALL);
   private static final Pattern MICRO_VIDEO_OFFSET_PATTERN =
       Pattern.compile("GCamera:MicroVideoOffset=\"(\\d+)\"");
+
+  private static final int INITIAL_PROBE_HEADER_BYTES = 8 * 1024;
+  private static final int MAX_PROBE_HEADER_BYTES = 128 * 1024;
+  private static final int IO_BUFFER_SIZE = 64 * 1024;
+  private static final long HEADER_NEEDS_MORE_DATA = -2L;
 
   private MotionPhotoWriter() {}
 
@@ -66,7 +72,8 @@ public final class MotionPhotoWriter {
     }
 
     File tmpOutput = new File(outputFile.getAbsolutePath() + ".tmp");
-    try (FileOutputStream out = new FileOutputStream(tmpOutput, false);
+    try (OutputStream out =
+            new BufferedOutputStream(new FileOutputStream(tmpOutput, false), IO_BUFFER_SIZE);
         InputStream videoIn = new FileInputStream(videoFile)) {
       writeJpegWithXmp(jpegBytes, xmpSegment, out);
       copyStream(videoIn, out);
@@ -112,8 +119,14 @@ public final class MotionPhotoWriter {
     try {
       FileInputStream fis = new FileInputStream(fd);
       fis.getChannel().position(0);
-      byte[] header = readUpTo(fis, (int) Math.min(totalLength, 128 * 1024L));
-      long mp4Length = parseMp4LengthFromJpegHeader(header);
+      byte[] header =
+          readUpTo(fis, (int) Math.min(totalLength, INITIAL_PROBE_HEADER_BYTES));
+      long mp4Length = parseMp4LengthFromJpegHeaderWithStatus(header);
+      if (mp4Length == HEADER_NEEDS_MORE_DATA && totalLength > INITIAL_PROBE_HEADER_BYTES) {
+        fis.getChannel().position(0);
+        header = readUpTo(fis, (int) Math.min(totalLength, MAX_PROBE_HEADER_BYTES));
+        mp4Length = parseMp4LengthFromJpegHeaderWithStatus(header);
+      }
       if (mp4Length <= 8 || mp4Length >= totalLength) {
         return null;
       }
@@ -132,9 +145,15 @@ public final class MotionPhotoWriter {
   private static Mp4Range findEmbeddedMp4Range(RandomAccessFile raf, long totalLength)
       throws IOException {
     raf.seek(0);
-    byte[] header = new byte[(int) Math.min(totalLength, 128 * 1024L)];
+    byte[] header = new byte[(int) Math.min(totalLength, INITIAL_PROBE_HEADER_BYTES)];
     raf.readFully(header);
-    long mp4Length = parseMp4LengthFromJpegHeader(header);
+    long mp4Length = parseMp4LengthFromJpegHeaderWithStatus(header);
+    if (mp4Length == HEADER_NEEDS_MORE_DATA && totalLength > INITIAL_PROBE_HEADER_BYTES) {
+      raf.seek(0);
+      header = new byte[(int) Math.min(totalLength, MAX_PROBE_HEADER_BYTES)];
+      raf.readFully(header);
+      mp4Length = parseMp4LengthFromJpegHeaderWithStatus(header);
+    }
     if (mp4Length <= 8 || mp4Length >= totalLength) {
       return null;
     }
@@ -145,7 +164,7 @@ public final class MotionPhotoWriter {
     return hasFtypBox(ftyp) ? new Mp4Range(offset, mp4Length) : null;
   }
 
-  private static long parseMp4LengthFromJpegHeader(byte[] bytes) {
+  private static long parseMp4LengthFromJpegHeaderWithStatus(byte[] bytes) {
     if (!isJpeg(bytes)) {
       return -1L;
     }
@@ -158,7 +177,7 @@ public final class MotionPhotoWriter {
         pos++;
       }
       if (pos >= bytes.length) {
-        return -1L;
+        return HEADER_NEEDS_MORE_DATA;
       }
       int marker = bytes[pos++] & 0xFF;
       if (marker == 0xDA || marker == 0xD9) {
@@ -168,11 +187,14 @@ public final class MotionPhotoWriter {
         continue;
       }
       if (pos + 1 >= bytes.length) {
-        return -1L;
+        return HEADER_NEEDS_MORE_DATA;
       }
       int segmentLength = ((bytes[pos] & 0xFF) << 8) | (bytes[pos + 1] & 0xFF);
-      if (segmentLength < 2 || pos + segmentLength > bytes.length) {
+      if (segmentLength < 2) {
         return -1L;
+      }
+      if (pos + segmentLength > bytes.length) {
+        return HEADER_NEEDS_MORE_DATA;
       }
       int payloadStart = pos + 2;
       int payloadLength = segmentLength - 2;
@@ -190,7 +212,7 @@ public final class MotionPhotoWriter {
       }
       pos += segmentLength;
     }
-    return -1L;
+    return HEADER_NEEDS_MORE_DATA;
   }
 
   private static long extractMotionPhotoLength(String xmp) {
@@ -469,7 +491,7 @@ public final class MotionPhotoWriter {
   }
 
   private static void copyStream(InputStream in, OutputStream out) throws IOException {
-    byte[] buffer = new byte[8192];
+    byte[] buffer = new byte[IO_BUFFER_SIZE];
     int read;
     while ((read = in.read(buffer)) != -1) {
       out.write(buffer, 0, read);

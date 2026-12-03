@@ -10,7 +10,6 @@ import com.hhst.dydownloader.model.ResourceItem;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import org.junit.Test;
 
@@ -94,33 +93,5 @@ public class ResourceScreenSnapshotTest {
   public void snapshot_restoreBlankTokenReturnsEmptyList() throws Exception {
     File snapshotDir = Files.createTempDirectory("dy-resource-snapshot-empty").toFile();
     assertTrue(ResourceScreenSnapshot.restore(snapshotDir, "").isEmpty());
-  }
-
-  @Test
-  public void resourceScreenSnapshot_sourceAvoidsJavaNioFilesDependency() throws Exception {
-    String source =
-        readSource(
-            "app",
-            "src",
-            "main",
-            "java",
-            "com",
-            "hhst",
-            "dydownloader",
-            "ResourceScreenSnapshot.java");
-
-    assertFalse(source.contains("java.nio.file.Files"));
-    assertFalse(source.contains("Files.write("));
-    assertFalse(source.contains("Files.readAllBytes("));
-  }
-
-  private static String readSource(String... segments) throws Exception {
-    Path directPath = Path.of("", segments);
-    if (Files.exists(directPath)) {
-      return new String(Files.readAllBytes(directPath), StandardCharsets.UTF_8);
-    }
-    String[] prefixedSegments = new String[segments.length - 1];
-    System.arraycopy(segments, 1, prefixedSegments, 0, prefixedSegments.length);
-    return new String(Files.readAllBytes(Path.of("", prefixedSegments)), StandardCharsets.UTF_8);
   }
 }

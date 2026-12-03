@@ -27,7 +27,47 @@ public record ResourceItem(
     @JsonProperty("downloadUrls") List<String> downloadUrls,
     @JsonProperty("imagePost") boolean imagePost,
     @JsonProperty("downloadPath") String downloadPath,
-    @JsonProperty("storageDir") String storageDir) {
+    @JsonProperty("storageDir") String storageDir,
+    @JsonProperty("authorSecUserId") String authorSecUserId) {
+
+  public ResourceItem(
+      Platform platform,
+      Long id,
+      Long parentId,
+      int imageResId,
+      String text,
+      String authorNickname,
+      CardType type,
+      long createTime,
+      int childrenNum,
+      boolean isLeaf,
+      String thumbnailUrl,
+      List<ResourceItem> children,
+      String sourceKey,
+      List<String> downloadUrls,
+      boolean imagePost,
+      String downloadPath,
+      String storageDir) {
+    this(
+        platform,
+        id,
+        parentId,
+        imageResId,
+        text,
+        authorNickname,
+        type,
+        createTime,
+        childrenNum,
+        isLeaf,
+        thumbnailUrl,
+        children,
+        sourceKey,
+        downloadUrls,
+        imagePost,
+        downloadPath,
+        storageDir,
+        "");
+  }
 
   @JsonCreator
   public ResourceItem {
@@ -40,6 +80,7 @@ public record ResourceItem(
     downloadUrls = downloadUrls == null ? List.of() : new ArrayList<>(downloadUrls);
     downloadPath = downloadPath == null ? "" : downloadPath;
     storageDir = storageDir == null ? "" : storageDir;
+    authorSecUserId = authorSecUserId == null ? "" : authorSecUserId;
   }
 
   public String key() {

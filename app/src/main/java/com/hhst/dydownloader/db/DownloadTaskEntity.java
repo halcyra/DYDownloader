@@ -27,6 +27,7 @@ public class DownloadTaskEntity {
   public int imageResId;
   public String text;
   public String authorNickname;
+  public String authorSecUserId;
   public com.hhst.dydownloader.model.CardType type;
   public long createTime;
   public int childrenNum;
@@ -51,6 +52,7 @@ public class DownloadTaskEntity {
     entity.imageResId = item.imageResId();
     entity.text = item.text();
     entity.authorNickname = item.authorNickname();
+    entity.authorSecUserId = item.authorSecUserId();
     entity.type = item.type();
     entity.createTime = item.createTime();
     entity.childrenNum = item.childrenNum();
@@ -120,7 +122,8 @@ public class DownloadTaskEntity {
             deserializeUrls(downloadUrlsJson),
             imagePost,
             "",
-            storageDir);
+            storageDir,
+            authorSecUserId == null ? "" : authorSecUserId);
     DownloadTask task = new DownloadTask(taskKey, item, addedAt);
     try {
       task.setStatus(DownloadTask.Status.valueOf(status));

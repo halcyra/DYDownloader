@@ -7,6 +7,10 @@
     <string name="action_more">More actions</string>
     <string name="action_open_with">Open with</string>
     <string name="action_share">Share</string>
+    <string name="action_view_author">Author profile</string>
+    <string name="author_homepage_label">%1$s Profile</string>
+    <string name="action_copy_caption">Copy caption</string>
+    <string name="caption_copied">Caption copied</string>
     <string name="download">Download</string>
     <string name="download_with_count">Download (%1$d)</string>
     <string name="home_empty_title">No downloads yet</string>
@@ -30,6 +34,9 @@
     <string name="download_subdirectories">Save in subfolders</string>
     <string name="download_subdirectories_summary_on">Download/DYDownloader/work folders</string>
     <string name="download_subdirectories_summary_off" translatable="false">Download/DYDownloader</string>
+    <string name="clipboard_auto_open">Auto-open clipboard links</string>
+    <string name="clipboard_auto_open_summary_on">Jump to preview when a supported link is copied</string>
+    <string name="clipboard_auto_open_summary_off">Show a bottom prompt before opening copied links</string>
     <string name="file_naming">File naming</string>
     <string name="file_naming_hint">Placeholders: {author} author, {desc} description, {date} date, {id} work ID</string>
     <string name="file_naming_template_hint">Template</string>
@@ -45,7 +52,7 @@
     <string name="dialog_delete_single_message">Delete this item?</string>
     <string name="dialog_delete_local_files">Delete local files too</string>
     <string name="invalid_supported_link">Unsupported link</string>
-    <string name="clipboard_link_detected">Clipboard link detected</string>
+    <string name="clipboard_link_detected">Clipboard link</string>
     <string name="press_back_again_to_exit">Press back again to exit</string>
     <string name="clear_cache_confirm">Clear all cache?</string>
     <string name="home_selected_count">Selected: %1$d</string>
@@ -53,6 +60,8 @@
     <string name="resource_load_failed_title">Could not load this link</string>
     <string name="resource_set_cookies_hint">This %1$s link could not be loaded. Set up Cookies and try again. The link or network may also be unavailable.</string>
     <string name="resource_update_cookies_hint">This %1$s link could not be loaded. Update Cookies and try again. The link or network may also be unavailable.</string>
+    <string name="resource_load_filtered_hint">This %1$s post is restricted (%2$s) and cannot be loaded (e.g. story, private, or friends-only post).</string>
+    <string name="resource_login_required_hint">Loading an author profile requires logging into %1$s Cookies first. Please sign in under Cookies and try again.</string>
     <string name="resource_open_cookies">Open Cookies</string>
     <string name="resource_no_works_found">No works found</string>
     <string name="resource_filter_all">All</string>
@@ -68,7 +77,6 @@
     <string name="resource_check_disabled_state">Unavailable</string>
     <string name="contents_nonexistent">Contents nonexistent</string>
     <string name="resource_photo_label">%1$s - Photo %2$d</string>
-    <string name="resource_video_cover_label">%1$s - Cover</string>
     <string name="download_child_photo">Photo %1$02d</string>
     <string name="download_child_cover">Cover</string>
     <string name="download_child_video">Video</string>

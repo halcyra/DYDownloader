@@ -42,33 +42,29 @@ public class HttpDownloaderTest {
   }
 
   @Test
-  public void download_appliesPlatformHeadersToHeadAndGet() throws Exception {
-    AtomicReference<String> headCookie = new AtomicReference<>();
+  public void download_appliesPlatformHeadersToGetWithoutHeadPreflight() throws Exception {
+    java.util.concurrent.atomic.AtomicInteger requestCount =
+        new java.util.concurrent.atomic.AtomicInteger();
+    AtomicReference<String> getMethod = new AtomicReference<>();
     AtomicReference<String> getCookie = new AtomicReference<>();
-    AtomicReference<String> headReferer = new AtomicReference<>();
     AtomicReference<String> getReferer = new AtomicReference<>();
-    AtomicReference<String> headUserAgent = new AtomicReference<>();
     AtomicReference<String> getUserAgent = new AtomicReference<>();
     OkHttpClient client =
         new OkHttpClient.Builder()
             .addInterceptor(
                 chain -> {
+                  requestCount.incrementAndGet();
                   Request request = chain.request();
-                  if ("HEAD".equals(request.method())) {
-                    headCookie.set(request.header("Cookie"));
-                    headReferer.set(request.header("Referer"));
-                    headUserAgent.set(request.header("User-Agent"));
-                    return response(
-                        request,
-                        200,
-                        "image/jpeg",
-                        new byte[0],
-                        String.valueOf(jpegBytes().length));
-                  }
+                  getMethod.set(request.method());
                   getCookie.set(request.header("Cookie"));
                   getReferer.set(request.header("Referer"));
                   getUserAgent.set(request.header("User-Agent"));
-                  return response(request, 200, "image/jpeg", jpegBytes(), null);
+                  return response(
+                      request,
+                      200,
+                      "image/jpeg",
+                      jpegBytes(),
+                      String.valueOf(jpegBytes().length));
                 })
             .build();
     HttpDownloader downloader =
@@ -83,31 +79,24 @@ public class HttpDownloaderTest {
         null,
         HttpDownloader.ExpectedContent.IMAGE);
 
-    assertEquals("sessionid=1", headCookie.get());
+    assertEquals(1, requestCount.get());
+    assertEquals("GET", getMethod.get());
     assertEquals("sessionid=1", getCookie.get());
-    assertEquals("https://www.tiktok.com/explore", headReferer.get());
     assertEquals("https://www.tiktok.com/explore", getReferer.get());
-    assertEquals(headUserAgent.get(), getUserAgent.get());
+    assertFalse(getUserAgent.get() == null || getUserAgent.get().isBlank());
   }
 
   @Test
   public void download_skipsCookieWhenHostIsOutsidePlatformAllowList() throws Exception {
-    AtomicReference<String> headCookie = new AtomicReference<>("unset");
+    java.util.concurrent.atomic.AtomicInteger requestCount =
+        new java.util.concurrent.atomic.AtomicInteger();
     AtomicReference<String> getCookie = new AtomicReference<>("unset");
     OkHttpClient client =
         new OkHttpClient.Builder()
             .addInterceptor(
                 chain -> {
+                  requestCount.incrementAndGet();
                   Request request = chain.request();
-                  if ("HEAD".equals(request.method())) {
-                    headCookie.set(request.header("Cookie"));
-                    return response(
-                        request,
-                        200,
-                        "image/jpeg",
-                        new byte[0],
-                        String.valueOf(jpegBytes().length));
-                  }
                   getCookie.set(request.header("Cookie"));
                   return response(request, 200, "image/jpeg", jpegBytes(), null);
                 })
@@ -124,7 +113,7 @@ public class HttpDownloaderTest {
         null,
         HttpDownloader.ExpectedContent.IMAGE);
 
-    assertNull(headCookie.get());
+    assertEquals(1, requestCount.get());
     assertNull(getCookie.get());
   }
 

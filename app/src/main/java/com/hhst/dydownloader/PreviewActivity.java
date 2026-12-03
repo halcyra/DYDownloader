@@ -1,5 +1,7 @@
 package com.hhst.dydownloader;
 
+import android.content.Context;
+import android.content.Intent;
 import android.graphics.SurfaceTexture;
 import android.media.MediaPlayer;
 import android.net.Uri;
@@ -28,10 +30,15 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
 import com.google.android.material.color.MaterialColors;
+import com.hhst.dydownloader.manager.SourceKeyUtils;
+import com.hhst.dydownloader.model.CardType;
+import com.hhst.dydownloader.model.ResourceItem;
+import com.hhst.dydownloader.util.MediaSourceUtils;
 import com.hhst.dydownloader.util.MotionPhotoWriter;
 import com.hhst.dydownloader.util.StorageReferenceUtils;
 import com.hhst.dydownloader.widget.AspectRatioVideoView;
 import com.squareup.picasso.Picasso;
+import com.squareup.picasso.RequestCreator;
 import io.getstream.photoview.PhotoView;
 import java.io.File;
 import java.io.FileInputStream;
@@ -50,6 +57,120 @@ public class PreviewActivity extends AppCompatActivity {
   public static final String EXTRA_IMAGE_SOURCES = "image_sources";
   public static final String EXTRA_LIVE_SOURCES = "live_sources";
   public static final String EXTRA_INITIAL_INDEX = "initial_index";
+  private static final int MAX_IMAGE_PREVIEW_DIMENSION = 2048;
+
+  public static boolean canPreview(ResourceItem item) {
+    if (item == null) {
+      return false;
+    }
+    if (item.type() != CardType.PHOTO && item.type() != CardType.VIDEO) {
+      return false;
+    }
+    if (!item.isLeaf() && item.children() != null && !item.children().isEmpty()) {
+      return false;
+    }
+    return !resolvePreviewSource(item).isBlank();
+  }
+
+  public static boolean launch(Context context, ResourceItem item, List<ResourceItem> siblings) {
+    if (context == null || item == null) {
+      return false;
+    }
+    String source = resolvePreviewSource(item);
+    if (source.isBlank()) {
+      return false;
+    }
+    boolean isLiveItem = SourceKeyUtils.liveIndex(item.sourceKey()) >= 0;
+    boolean previewAsVideo =
+        item.type() == CardType.VIDEO
+            || (!isLiveItem
+                && item.type() != CardType.PHOTO
+                && MediaSourceUtils.isLikelyVideoSource(source));
+    String type = previewAsVideo ? "video" : "image";
+    Intent intent =
+        new Intent(context, PreviewActivity.class)
+            .putExtra(EXTRA_TITLE, item.text())
+            .putExtra(EXTRA_TYPE, type)
+            .putExtra(EXTRA_SOURCE, source);
+    if ("image".equals(type) && siblings != null && !siblings.isEmpty()) {
+      ArrayList<String> imageSources = new ArrayList<>();
+      ArrayList<String> liveSources = new ArrayList<>();
+      int initialIndex = 0;
+      for (ResourceItem candidate : siblings) {
+        if (candidate == null || candidate.type() != CardType.PHOTO) {
+          continue;
+        }
+        String candidateSource = resolveStillPreviewSource(candidate);
+        if (candidateSource.isBlank()) {
+          continue;
+        }
+        if (candidate.key().equals(item.key())) {
+          initialIndex = imageSources.size();
+        }
+        imageSources.add(candidateSource);
+        liveSources.add(resolveLivePreviewSource(candidate));
+      }
+      if (!imageSources.isEmpty()) {
+        intent.putExtra(EXTRA_SOURCE, imageSources.get(initialIndex));
+        intent.putStringArrayListExtra(EXTRA_IMAGE_SOURCES, imageSources);
+        intent.putStringArrayListExtra(EXTRA_LIVE_SOURCES, liveSources);
+        intent.putExtra(EXTRA_INITIAL_INDEX, initialIndex);
+      }
+    }
+    context.startActivity(intent);
+    return true;
+  }
+
+  public static String resolveStillPreviewSource(ResourceItem item) {
+    if (item == null) {
+      return "";
+    }
+    if (item.downloadPath() != null && !item.downloadPath().isBlank()) {
+      return item.downloadPath();
+    }
+    if (SourceKeyUtils.liveIndex(item.sourceKey()) >= 0
+        && item.thumbnailUrl() != null
+        && !item.thumbnailUrl().isBlank()) {
+      return item.thumbnailUrl();
+    }
+    String source = resolvePreviewSource(item);
+    if (!MediaSourceUtils.isLikelyVideoSource(source)) {
+      return source;
+    }
+    return item.thumbnailUrl() != null ? item.thumbnailUrl() : "";
+  }
+
+  public static String resolveLivePreviewSource(ResourceItem item) {
+    if (item == null) {
+      return "";
+    }
+    if (item.downloadPath() != null && !item.downloadPath().isBlank()) {
+      return item.downloadPath();
+    }
+    if (SourceKeyUtils.liveIndex(item.sourceKey()) >= 0
+        && item.downloadUrls() != null
+        && !item.downloadUrls().isEmpty()) {
+      String candidate = item.downloadUrls().get(0);
+      return candidate == null ? "" : candidate.trim();
+    }
+    return "";
+  }
+
+  public static String resolvePreviewSource(ResourceItem item) {
+    if (item == null) {
+      return "";
+    }
+    if (item.downloadPath() != null && !item.downloadPath().isBlank()) {
+      return item.downloadPath();
+    }
+    if (item.downloadUrls() != null && !item.downloadUrls().isEmpty()) {
+      String candidate = item.downloadUrls().get(0);
+      if (candidate != null && !candidate.isBlank()) {
+        return candidate;
+      }
+    }
+    return item.thumbnailUrl() == null ? "" : item.thumbnailUrl();
+  }
   private static final long CONTROLS_AUTO_HIDE_DELAY_MS = 2400L;
   private static final int SEEK_INTERVAL_MS = 5_000;
   private final Handler progressHandler = new Handler(Looper.getMainLooper());
@@ -272,6 +393,7 @@ public class PreviewActivity extends AppCompatActivity {
       liveSourcesList = List.copyOf(lives);
 
       imagePager.setAdapter(new ImagePagerAdapter(imageSourcesList));
+      imagePager.setOffscreenPageLimit(1);
       int initialIndex =
           Math.max(0, Math.min(getIntent().getIntExtra(EXTRA_INITIAL_INDEX, 0), sources.size() - 1));
       currentPageIndex = initialIndex;
@@ -285,11 +407,62 @@ public class PreviewActivity extends AppCompatActivity {
               }
               currentPageIndex = position;
               updateGalleryOverlayForPage(position);
+              prefetchAdjacentPages(position);
             }
           });
       liveBadge.setOnClickListener(v -> toggleMotionPlayback(currentPageIndex));
       updateGalleryOverlayForPage(initialIndex);
+      prefetchAdjacentPages(initialIndex);
     }
+  }
+
+  private void prefetchAdjacentPages(int position) {
+    for (int offset : new int[] {1, -1}) {
+      int target = position + offset;
+      if (target < 0 || target >= imageSourcesList.size()) {
+        continue;
+      }
+      RequestCreator request = buildImageRequest(imageSourcesList.get(target));
+      if (request != null) {
+        request.fetch();
+      }
+      String liveCandidate = target < liveSourcesList.size() ? liveSourcesList.get(target) : "";
+      String imageCandidate = imageSourcesList.get(target);
+      String localPath =
+          !liveCandidate.isBlank() && !looksLikeRemote(liveCandidate)
+              ? liveCandidate
+              : (!looksLikeRemote(imageCandidate) ? imageCandidate : "");
+      if (!localPath.isBlank() && !localRangeCache.containsKey(target)) {
+        probeExecutor.execute(
+            () -> {
+              MotionPhotoWriter.Mp4Range range = resolveLocalMp4Range(localPath);
+              progressHandler.post(
+                  () -> {
+                    if (!isDestroyed() && !isFinishing() && !localRangeCache.containsKey(target)) {
+                      localRangeCache.put(target, range);
+                    }
+                  });
+            });
+      }
+    }
+  }
+
+  private RequestCreator buildImageRequest(String itemSource) {
+    if (itemSource == null || itemSource.isBlank()) {
+      return null;
+    }
+    RequestCreator request;
+    if (looksLikeRemote(itemSource)) {
+      request = Picasso.get().load(itemSource);
+    } else if (StorageReferenceUtils.isContentReference(itemSource)) {
+      request = Picasso.get().load(Uri.parse(itemSource));
+    } else {
+      request = Picasso.get().load(new File(itemSource));
+    }
+    return request
+        .resize(MAX_IMAGE_PREVIEW_DIMENSION, MAX_IMAGE_PREVIEW_DIMENSION)
+        .onlyScaleDown()
+        .centerInside();
   }
 
   private void updateGalleryOverlayForPage(int position) {
@@ -858,26 +1031,15 @@ public class PreviewActivity extends AppCompatActivity {
     public void onBindViewHolder(@NonNull ImagePageViewHolder holder, int position) {
       holder.motionView.setVisibility(View.GONE);
       String itemSource = sources.get(position);
-      if (itemSource == null || itemSource.isBlank()) {
+      RequestCreator request = buildImageRequest(itemSource);
+      if (request == null) {
         holder.imageView.setImageResource(R.drawable.ic_placeholder);
         return;
       }
-      if (looksLikeRemote(itemSource)) {
-        Picasso.get()
-            .load(itemSource)
-            .placeholder(R.drawable.ic_placeholder)
-            .into(holder.imageView);
-      } else if (StorageReferenceUtils.isContentReference(itemSource)) {
-        Picasso.get()
-            .load(Uri.parse(itemSource))
-            .placeholder(R.drawable.ic_placeholder)
-            .into(holder.imageView);
-      } else {
-        Picasso.get()
-            .load(new File(itemSource))
-            .placeholder(R.drawable.ic_placeholder)
-            .into(holder.imageView);
-      }
+      request
+          .placeholder(R.drawable.ic_placeholder)
+          .error(R.drawable.ic_placeholder)
+          .into(holder.imageView);
     }
 
     @Override

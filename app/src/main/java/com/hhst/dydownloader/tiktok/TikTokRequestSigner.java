@@ -11,14 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
-/**
- * TikTok Web 请求签名，移植自 DouK-Downloader (TikTokDownloader) 的 webmssdk
- * (2.0.0.561) 逆向实现，与 src/encrypt/tiktok_sign.py 保持一致。
- *
- * <p>签名参数及其顺序由 SDK 决定：
- * {@code <业务 query>&X-Dynosaur=..&msToken=..&X-Bogus=1&X-Gnarly=..}。
- * X-Gnarly 封印的 query 包含 X-Dynosaur 与 msToken，签发后调序即失效。
- */
 public final class TikTokRequestSigner {
   private static final long MASK32 = 0xFFFFFFFFL;
 
@@ -26,73 +18,35 @@ public final class TikTokRequestSigner {
   private static final String MS_TOKEN_PARAM = "msToken";
   private static final String BOGUS_PARAM = "X-Bogus";
   private static final String GNARLY_PARAM = "X-Gnarly";
-
-  // HTTP 请求上 X-Bogus 为字面量 "1"；16 位 X-Bogus 只出现在 websocket 握手
   private static final String BOGUS_VALUE = "1";
-
-  // 自定义 base64 字母表（相对标准表的位置置换），SDK 字符串表原文
   private static final String ALPHABET = "u09tbS3UvgDEe6r-ZVMXzLpsAohTn7mdINQlW412GqBjfYiyk8JORCF5/xKHwacP";
-
-  // 信封首字节
   private static final int ENVELOPE_TAG = 0x4B;
-
-  // ChaCha 状态字 0..3，非教科书 "expand 32-byte k"，来自 SDK 原文
   private static final int[] CHACHA_INIT = {(int) 1196819126L, 600974999, (int) 3863347763L, 1451689750};
-
-  // FNV-1a 32 位变体：非标准偏移基数，每字节额外乘 33
   private static final long FNV_OFFSET = 2166136260L;
   private static final long FNV_PRIME = 16777619L;
-
-  // 载荷携带的 SDK 与 bundle 版本。
   private static final String SDK_VERSION = "5.3.2";
   private static final String SCM_VERSION = "2.0.0.561";
-
-  // 环境指纹；账号列表接口对这些值敏感。
   private static final int ENV_CODE = 65;
   private static final int UB_CODE = 8;
-
-  // X-Dynosaur 字段 0x38，跨 bundle 与环境扰动恒定，是 SDK 内部 md5 的 hash_state
   private static final long VM_STATE_HASH = 0xC46CE353L;
-
-  // Canvas 指纹：-1 表示"无 canvas"，无 2d 上下文的页面即上报此值
   private static final String CANVAS_HASH = "-1";
-
-  // Node 桩环境无法产生、按 "0" 钉住的三个环境字段
   private static final String WEBGL_HASH = "0";
   private static final String COMPONENT_VERSION = "0";
   private static final String DEVICE_HASH = "0";
-
-  // SDK 认为自身所在页面的 location.host + location.pathname
   private static final String PAGE = "www.tiktok.com/";
-
-  // SDK 从 1 开始计自己的签名次数并写入四个字段，新页面首次签名为 1
   static final int CALL_SEQUENCE_START = 1;
-
-  // 两个字节数组编码器 (xor_base, add_base, pre_xor, rot, post_add)：
-  // A 编码除校验和外的所有字段；B 编码校验和与三个标志位
   private static final int[] ENCODER_A = {103, 1, -1, 2, 1};
   private static final int[] ENCODER_B = {102, 0, 165, 1, 0};
-
-  // 每个信封内嵌的密钥字数
   private static final int KEY_WORDS = 12;
 
   private TikTokRequestSigner() {}
 
-  /**
-   * 对业务参数计算完整签名，返回可直接拼接在接口地址后的完整 query 字符串。
-   *
-   * @param params 业务参数（不含签名参数；msToken 若包含在内会被摘出并移至
-   *     SDK 固定位置，不会出现第二份）
-   * @param userAgent 请求使用的 User-Agent，必须与实际发送的一致
-   * @param msToken 会话令牌，按原样封入（含空值），绝不伪造
-   */
   public static String sign(Map<String, String> params, String userAgent, String msToken) {
     return sign(
         params, userAgent, msToken, System.currentTimeMillis() / 1000L, clockNonce(),
         ~clockNonce() & MASK32, null, null, new Random());
   }
 
-  /** 全参数版本，供测试注入固定时钟、随机数与密钥。 */
   public static String sign(
       Map<String, String> params,
       String userAgent,
@@ -117,7 +71,6 @@ public final class TikTokRequestSigner {
         firstKey, secondKey, CALL_SEQUENCE_START);
   }
 
-  /** 与上游 tiktok_sign.sign 一致：query 为最终发送的字节序（已按浏览器规则编码）。 */
   static String sign(
       String query,
       String userAgent,
@@ -128,7 +81,6 @@ public final class TikTokRequestSigner {
       long[] key1,
       long[] key2,
       int sequence) {
-    // 从 query 字符串摘出 msToken（仅拆分，不解码，字节序不变）
     List<String> parts = new ArrayList<>();
     String embeddedToken = "";
     for (String part : query.split("&")) {
@@ -143,7 +95,6 @@ public final class TikTokRequestSigner {
       }
       parts.add(part);
     }
-    // query 自带的 msToken 是权威值；否则使用调用方传入的 token
     String token = embeddedToken.isEmpty() ? (msToken == null ? "" : msToken) : embeddedToken;
     String businessQuery = String.join("&", parts);
 
@@ -152,8 +103,7 @@ public final class TikTokRequestSigner {
             dynosaurPayload(
                 businessQuery, userAgent, timestampSeconds, firstNonce, sequence),
             key1);
-    // 封印覆盖追加了 X-Dynosaur 与 msToken 之后的 query，因此二者必须
-    // 在 X-Gnarly 计算前拼接；夹在中间的 X-Bogus 不在封印范围内
+    // X-Gnarly seals X-Dynosaur + msToken; X-Bogus sits outside the sealed span.
     String sealedQuery =
         businessQuery + "&" + DYNOSAUR_PARAM + "=" + dynosaur + "&" + MS_TOKEN_PARAM + "=" + token;
     String gnarly =
@@ -162,11 +112,9 @@ public final class TikTokRequestSigner {
                 sealedQuery, userAgent, new byte[0], timestampSeconds, firstNonce, secondNonce,
                 sequence),
             key2);
-    // 原样拼接而非百分号编码：字母表含 "/"，填充为 "="，TikTok 页面对二者同样不做转义
     return sealedQuery + "&" + BOGUS_PARAM + "=" + BOGUS_VALUE + "&" + GNARLY_PARAM + "=" + gnarly;
   }
 
-  /** TikTok 的浏览器序列化不是 application/x-www-form-urlencoded：空格为 %20，括号、斜杠、冒号保持原样。 */
   private static String encodeQuery(List<String[]> pairs) {
     StringBuilder builder = new StringBuilder();
     for (String[] pair : pairs) {
@@ -219,7 +167,6 @@ public final class TikTokRequestSigner {
     builder.append(Character.toUpperCase(Character.forDigit(value & 0xF, 16)));
   }
 
-  /** SDK 的 FNV-1a 变体：常规轮之后乘 33。 */
   static long hashState(String text) {
     long value = FNV_OFFSET;
     for (byte current : utf8(text)) {
@@ -229,7 +176,6 @@ public final class TikTokRequestSigner {
     return value;
   }
 
-  /** 单个载荷字段：按位置的字节扰乱，填充后带长度标签。 */
   private static byte[] encodeField(String text, int[] config) {
     int xorBase = config[0];
     int addBase = config[1];
@@ -255,7 +201,6 @@ public final class TikTokRequestSigner {
     return out;
   }
 
-  /** 字段铺成平台解析的 TLV 条目（key、0x00、length、value...）。 */
   private static byte[] packPayload(Map<Integer, byte[]> fields, boolean leadCount) {
     List<Integer> keys = new ArrayList<>(fields.keySet());
     keys.sort(Integer::compareTo);
@@ -287,13 +232,11 @@ public final class TikTokRequestSigner {
     return buffer.array();
   }
 
-  /** 把两个 32 位值折叠进 16 位，并在高位盖上环境标记。 */
   private static long mixState(long timestamp, long nonce, int envCode) {
     long folded = ((timestamp >> 16) ^ (nonce >> 16) ^ timestamp ^ nonce) & 0xFFFF;
     return folded | ((long) envCode << 16);
   }
 
-  /** X-Gnarly 字段值的 XOR 折叠，种子为全 1。 */
   private static long foldChecksum(List<Object> values, int mode) {
     long accumulator = MASK32;
     for (Object value : values) {
@@ -326,12 +269,7 @@ public final class TikTokRequestSigner {
     state[b] = Integer.rotateLeft(state[b] ^ state[c], 7);
   }
 
-  /**
-   * 一个 64 字节块。这不是 ChaCha20，差异是关键。
-   *
-   * <p>rounds 计单轮次数且随数据变化（5..20），奇数轮在列轮后退出；
-   * 对角轮第三四元组是 (2, 7, 12, 13)（12 出现两次），系原实现缺陷，刻意复现。
-   */
+  // Keep odd-round break and diagonal (2, 7, 12, 13) index quirk to match server verifier.
   private static int[] keystream(int[] state, int rounds) {
     int[] working = state.clone();
     int done = 0;
@@ -357,7 +295,6 @@ public final class TikTokRequestSigner {
     return out;
   }
 
-  /** 把载荷按小端 uint32 字读入，与密钥流异或。 */
   private static byte[] crypt(int[] key, int rounds, byte[] payload) {
     int[] state = new int[16];
     System.arraycopy(CHACHA_INIT, 0, state, 0, 4);
@@ -396,7 +333,6 @@ public final class TikTokRequestSigner {
     return out;
   }
 
-  /** 加密、把密钥拼回密文、编码。拼接位置由字节和决定，服务端据此回收密钥。 */
   static String seal(byte[] payload, long[] keyWords) {
     int[] key = new int[keyWords.length];
     int keyLowSum = 0;
@@ -443,17 +379,10 @@ public final class TikTokRequestSigner {
     return key;
   }
 
-  /** 取自微秒时钟的 32 位值，与 SDK 的取法一致。 */
   private static long clockNonce() {
     return (System.currentTimeMillis() * 1000L) & MASK32;
   }
 
-  /**
-   * 环境报告：25 个 TLV 字段，键 0x20..0x38 升序。
-   *
-   * <p>只有三个字段把报告与请求绑定（均为 hashState）：0x2B 对空字符串
-   * （GET 无 body）、0x2E 对 query（仅 query，不含路径）、0x30 对 User-Agent。
-   */
   private static byte[] dynosaurPayload(String query, String userAgent, long timestamp, long nonce, int sequence) {
     Map<Integer, byte[]> fields = new LinkedHashMap<>();
     long mixed = mixState(timestamp, nonce, ENV_CODE);
@@ -491,7 +420,6 @@ public final class TikTokRequestSigner {
     return packPayload(fields, false);
   }
 
-  /** 请求封条的字段表，16 项（无 0x07）。 */
   private static byte[] gnarlyPayload(
       String signedQuery,
       String userAgent,

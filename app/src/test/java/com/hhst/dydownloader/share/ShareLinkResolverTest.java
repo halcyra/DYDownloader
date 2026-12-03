@@ -99,4 +99,25 @@ public class ShareLinkResolverTest {
     assertEquals(LinkKind.MIX, result.kind());
     assertTrue(result.supported());
   }
+
+  @Test
+  public void resolve_detectsDouyinSlidesStoryLinks() {
+    ShareLinkResolver.Result result =
+        ShareLinkResolver.resolve("https://www.iesdouyin.com/share/slides/7714981929652644977/");
+
+    assertEquals(Platform.DOUYIN, result.platform());
+    assertEquals(LinkKind.WORK, result.kind());
+    assertTrue(result.supported());
+  }
+
+  @Test
+  public void authorLinks_buildDouyinAndTiktokUrls() {
+    assertEquals(
+        "https://www.douyin.com/user/MS4wLjABAAAA",
+        AuthorLinks.buildAuthorUrl(Platform.DOUYIN, "MS4wLjABAAAA"));
+    assertEquals(
+        "https://www.tiktok.com/@_?secUid=MS4w+abc%2F1",
+        AuthorLinks.buildAuthorUrl(Platform.TIKTOK, "MS4w abc/1"));
+    assertEquals("", AuthorLinks.buildAuthorUrl(Platform.DOUYIN, "  "));
+  }
 }

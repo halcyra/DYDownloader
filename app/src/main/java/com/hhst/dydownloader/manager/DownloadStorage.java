@@ -146,7 +146,7 @@ final class DownloadStorage {
   }
 
   private void copy(InputStream input, OutputStream output) throws IOException {
-    byte[] buffer = new byte[8192];
+    byte[] buffer = new byte[65536];
     int read;
     while ((read = input.read(buffer)) != -1) {
       output.write(buffer, 0, read);

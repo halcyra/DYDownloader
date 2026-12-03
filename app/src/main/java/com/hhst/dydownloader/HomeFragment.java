@@ -38,7 +38,9 @@ import com.hhst.dydownloader.manager.DownloadQueue;
 import com.hhst.dydownloader.manager.DownloadTask;
 import com.hhst.dydownloader.manager.SourceKeyUtils;
 import com.hhst.dydownloader.model.CardType;
+import com.hhst.dydownloader.model.Platform;
 import com.hhst.dydownloader.model.ResourceItem;
+import com.hhst.dydownloader.share.AuthorLinks;
 import com.squareup.picasso.Picasso;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -498,8 +500,9 @@ public class HomeFragment extends Fragment
 
   private void updateDisplayList() {
     String activeQuery =
-        HomeSearchBehavior.effectiveQuery(
-            searchMode, searchInput == null ? null : searchInput.getText(), searchText);
+        searchMode
+            ? getCurrentSearchQuery()
+            : (searchText == null ? "" : searchText.trim());
     Comparator<ResourceItem> comparator =
         switch (sortType) {
           case 1 -> Comparator.comparing(ResourceItem::createTime);
@@ -652,8 +655,18 @@ public class HomeFragment extends Fragment
                   return;
                 }
                 if (children.isEmpty()) {
+                  if (PreviewActivity.canPreview(item)) {
+                    PreviewActivity.launch(requireContext(), item, List.of(item));
+                    return;
+                  }
                   Toast.makeText(getContext(), R.string.contents_nonexistent, Toast.LENGTH_SHORT)
                       .show();
+                  return;
+                }
+                if (item.type() != CardType.COLLECTION
+                    && children.size() == 1
+                    && PreviewActivity.canPreview(children.get(0))) {
+                  PreviewActivity.launch(requireContext(), children.get(0), children);
                   return;
                 }
                 startActivity(
@@ -680,11 +693,50 @@ public class HomeFragment extends Fragment
       imageView.setImageResource(item.imageResId());
     }
     ((TextView) view.findViewById(R.id.dialogText)).setText(item.text());
-    new MaterialAlertDialogBuilder(requireContext())
-        .setTitle(R.string.dialog_detail_title)
-        .setView(view)
-        .setPositiveButton(R.string.dialog_ok, null)
-        .show();
+    View authorCard = view.findViewById(R.id.dialogAuthorCard);
+    TextView authorText = view.findViewById(R.id.dialogAuthorText);
+    View copyCard = view.findViewById(R.id.dialogCopyCard);
+    var dialog =
+        new MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.dialog_detail_title)
+            .setView(view)
+            .setPositiveButton(R.string.dialog_ok, null)
+            .create();
+    boolean hasAuthor = false;
+    if (authorCard != null && authorText != null) {
+      String authorUrl = AuthorLinks.buildAuthorUrl(item.platform(), item.authorSecUserId());
+      if (!authorUrl.isBlank()) {
+        hasAuthor = true;
+        String authorName = resolveAuthorDisplayName(item);
+        authorText.setText(getString(R.string.author_homepage_label, authorName));
+        authorCard.setVisibility(View.VISIBLE);
+        authorCard.setOnClickListener(
+            v -> {
+              dialog.dismiss();
+              openAuthorHomepage(item);
+            });
+      }
+    }
+    if (copyCard != null && item.text() != null && !item.text().isBlank()) {
+      if (!hasAuthor && copyCard.getLayoutParams() instanceof ViewGroup.MarginLayoutParams lp) {
+        lp.setMarginStart(0);
+        copyCard.setLayoutParams(lp);
+      }
+      copyCard.setVisibility(View.VISIBLE);
+      copyCard.setOnClickListener(
+          v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            var clipboard =
+                (android.content.ClipboardManager)
+                    requireContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+              clipboard.setPrimaryClip(
+                  android.content.ClipData.newPlainText(item.text(), item.text()));
+              Toast.makeText(getContext(), R.string.caption_copied, Toast.LENGTH_SHORT).show();
+            }
+          });
+    }
+    dialog.show();
   }
 
   @Override
@@ -715,6 +767,15 @@ public class HomeFragment extends Fragment
                       .setEnabled(media.canOpenWith() || canOpenDirectory);
                   popupMenu.getMenu().findItem(R.id.action_share).setEnabled(media.canShare());
                 }
+                boolean hasAuthorEntry =
+                    !AuthorLinks.buildAuthorUrl(
+                            card.item().platform(), card.item().authorSecUserId())
+                        .isBlank();
+                MenuItem authorMenuItem = popupMenu.getMenu().findItem(R.id.action_view_author);
+                if (authorMenuItem != null) {
+                  authorMenuItem.setVisible(hasAuthorEntry);
+                  authorMenuItem.setEnabled(hasAuthorEntry);
+                }
                 popupMenu.setOnMenuItemClickListener(
                     menuItem -> {
                       int id = menuItem.getItemId();
@@ -726,6 +787,10 @@ public class HomeFragment extends Fragment
                       if (id == R.id.action_share) {
                         return ResourceActions.share(requireContext(), media);
                       }
+                      if (id == R.id.action_view_author) {
+                        openAuthorHomepage(card.item());
+                        return true;
+                      }
                       if (id == R.id.action_delete_item) {
                         onCardDeleteClick(card);
                         return true;
@@ -735,6 +800,31 @@ public class HomeFragment extends Fragment
                 popupMenu.show();
               });
         });
+  }
+
+  private String resolveAuthorDisplayName(ResourceItem item) {
+    if (item != null && item.authorNickname() != null && !item.authorNickname().isBlank()) {
+      return item.authorNickname().trim();
+    }
+    return getString(
+        item != null && item.platform() == Platform.TIKTOK
+            ? R.string.cookies_platform_tiktok
+            : R.string.cookies_platform_douyin);
+  }
+
+  private void openAuthorHomepage(ResourceItem item) {
+    if (item == null) {
+      return;
+    }
+    String authorUrl = AuthorLinks.buildAuthorUrl(item.platform(), item.authorSecUserId());
+    if (authorUrl.isBlank()) {
+      return;
+    }
+    startActivity(
+        new Intent(requireContext(), ResourceActivity.class)
+            .putExtra("share_link", authorUrl)
+            .putExtra("source_url", resolveAuthorDisplayName(item))
+            .putExtra(ResourceActivity.EXTRA_REFERRER, ResourceActivity.REFERRER_RESOURCE));
   }
 
   private void showDeleteDialog(

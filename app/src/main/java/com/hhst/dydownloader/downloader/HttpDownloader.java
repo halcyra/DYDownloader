@@ -1,16 +1,19 @@
 package com.hhst.dydownloader.downloader;
 
+import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.Locale;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 
 public class HttpDownloader {
+  private static final int IO_BUFFER_SIZE = 64 * 1024;
   private final OkHttpClient client;
   private final PlatformRequestContext requestContext;
 
@@ -68,8 +71,6 @@ public class HttpDownloader {
       outputFile.getParentFile().mkdirs();
     }
 
-    long expectedLength = fetchContentLength(url);
-
     Request.Builder requestBuilder = new Request.Builder().url(url).get();
     applyHeaders(requestBuilder, url);
 
@@ -83,9 +84,6 @@ public class HttpDownloader {
       validateResponseHeaders(response, expectedContent);
 
       long totalBytes = response.body().contentLength();
-      if (totalBytes <= 0) {
-        totalBytes = expectedLength;
-      }
       long downloadedBytes = 0;
 
       File tmpFile = new File(outputFile.getAbsolutePath() + ".part");
@@ -98,10 +96,13 @@ public class HttpDownloader {
       }
 
       try (InputStream input = response.body().byteStream();
-          FileOutputStream output = new FileOutputStream(tmpFile)) {
+          OutputStream output =
+              new BufferedOutputStream(new FileOutputStream(tmpFile), IO_BUFFER_SIZE)) {
 
-        byte[] buffer = new byte[8192];
+        byte[] buffer = new byte[IO_BUFFER_SIZE];
         int bytesRead;
+        int lastReportedProgress = -1;
+        long nextUnknownReportBytes = 1L;
 
         while ((bytesRead = input.read(buffer)) != -1) {
           output.write(buffer, 0, bytesRead);
@@ -112,11 +113,16 @@ public class HttpDownloader {
             if (progress <= 0 && downloadedBytes > 0) {
               progress = 1;
             }
-            callback.onProgress(progress, downloadedBytes, totalBytes);
-          } else if (callback != null && downloadedBytes > 0) {
+            if (progress != lastReportedProgress) {
+              lastReportedProgress = progress;
+              callback.onProgress(progress, downloadedBytes, totalBytes);
+            }
+          } else if (callback != null && downloadedBytes >= nextUnknownReportBytes) {
+            nextUnknownReportBytes = downloadedBytes + IO_BUFFER_SIZE;
             callback.onProgress(1, downloadedBytes, totalBytes);
           }
         }
+        output.flush();
       }
     }
 
@@ -137,25 +143,6 @@ public class HttpDownloader {
     }
 
     return outputFile;
-  }
-
-  private long fetchContentLength(String url) {
-    try {
-      Request.Builder rb = new Request.Builder().url(url).head();
-      applyHeaders(rb, url);
-      try (Response response = client.newCall(rb.build()).execute()) {
-        if (!response.isSuccessful()) {
-          return -1;
-        }
-        String len = response.header("Content-Length");
-        if (len == null) {
-          return -1;
-        }
-        return Long.parseLong(len);
-      }
-    } catch (Exception ignored) {
-      return -1;
-    }
   }
 
   private void applyHeaders(Request.Builder rb, String url) {

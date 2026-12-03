@@ -23,7 +23,10 @@ import java.util.function.Predicate;
 
 public final class DownloadQueue {
 
+  private static final int PROGRESS_PERSIST_STEP = 20;
   private static final List<DownloadTask> TASKS = new ArrayList<>();
+  private static final Map<String, DownloadTask.Status> LAST_PERSISTED_STATUS = new LinkedHashMap<>();
+  private static final Map<String, Integer> LAST_PERSISTED_PROGRESS = new LinkedHashMap<>();
   private static final Set<Listener> LISTENERS = new HashSet<>();
   private static final ExecutorService DB_EXECUTOR =
       Executors.newSingleThreadExecutor(
@@ -107,8 +110,30 @@ public final class DownloadQueue {
 
   public static synchronized void updateTask(DownloadTask task) {
     if (!TASKS.contains(task)) return;
-    persistTaskAsync(task);
+    String key = task.getKey();
+    DownloadTask.Status prevStatus = LAST_PERSISTED_STATUS.get(key);
+    int prevProgress = LAST_PERSISTED_PROGRESS.getOrDefault(key, -1);
+    if (shouldPersist(prevStatus, prevProgress, task)) {
+      LAST_PERSISTED_STATUS.put(key, task.getStatus());
+      LAST_PERSISTED_PROGRESS.put(key, task.getProgress());
+      persistTaskAsync(task);
+    }
     notifyListeners();
+  }
+
+  static boolean shouldPersist(
+      DownloadTask.Status previousStatus, int previousProgress, DownloadTask task) {
+    if (task == null) {
+      return false;
+    }
+    if (previousStatus == null || previousStatus != task.getStatus()) {
+      return true;
+    }
+    if (task.getStatus() != DownloadTask.Status.DOWNLOADING) {
+      return true;
+    }
+    return task.getProgress() == 0
+        || Math.abs(task.getProgress() - previousProgress) >= PROGRESS_PERSIST_STEP;
   }
 
   static synchronized void requireActive(DownloadTask task) {
@@ -198,6 +223,8 @@ public final class DownloadQueue {
     }
 
     for (String taskKey : removedTaskKeys) {
+      LAST_PERSISTED_STATUS.remove(taskKey);
+      LAST_PERSISTED_PROGRESS.remove(taskKey);
       deletePersistedTaskAsync(taskKey);
     }
 
@@ -289,6 +316,8 @@ public final class DownloadQueue {
 
   private static void clearInMemoryQueue() {
     TASKS.clear();
+    LAST_PERSISTED_STATUS.clear();
+    LAST_PERSISTED_PROGRESS.clear();
   }
 
   static boolean runRestoreTaskBlocking(Runnable restoreTask) {

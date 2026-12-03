@@ -19,6 +19,8 @@ import com.hhst.dydownloader.model.Platform;
 import com.hhst.dydownloader.model.ResourceItem;
 import com.hhst.dydownloader.util.StorageReferenceUtils;
 import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -136,7 +138,6 @@ public final class ResourceActions {
         return true;
       }
     } catch (ActivityNotFoundException | SecurityException ignored) {
-      // Fall through to SAF browsing below when no app can open the directory directly.
     }
 
     Uri directoryUri = StorageReferenceUtils.buildPublicDownloadDirectoryUri(relativeDir);
@@ -353,34 +354,150 @@ public final class ResourceActions {
     return keys;
   }
 
-  public static boolean hasCompleteLocalMedia(
-      @NonNull ResourceDao resourceDao, @Nullable ResourceItem item) {
+  public static Set<String> findDownloadedKeys(
+      @NonNull ResourceDao resourceDao, @Nullable List<ResourceItem> items) {
+    Set<String> downloadedKeys = new HashSet<>();
+    if (items == null || items.isEmpty()) {
+      return downloadedKeys;
+    }
+
+    Set<Long> idSet = new HashSet<>();
+    Map<Platform, Set<String>> sourceKeysByPlatform = new EnumMap<>(Platform.class);
+    collectLookupRefs(items, idSet, sourceKeysByPlatform);
+
+    Map<Long, ResourceEntity> entitiesById = new HashMap<>();
+    if (!idSet.isEmpty()) {
+      for (ResourceEntity entity : resourceDao.getByIds(new ArrayList<>(idSet))) {
+        if (entity != null) {
+          entitiesById.put(entity.id, entity);
+        }
+      }
+    }
+
+    Map<String, ResourceEntity> entitiesBySourceKey = new HashMap<>();
+    for (Map.Entry<Platform, Set<String>> entry : sourceKeysByPlatform.entrySet()) {
+      if (entry.getValue().isEmpty()) {
+        continue;
+      }
+      for (ResourceEntity entity :
+          resourceDao.getBySourceKeys(entry.getKey(), new ArrayList<>(entry.getValue()))) {
+        if (entity != null && entity.sourceKey != null) {
+          entitiesBySourceKey.put(platformSourceKey(entry.getKey(), entity.sourceKey), entity);
+        }
+      }
+    }
+
+    Set<Long> parentIds = new HashSet<>();
+    for (ResourceItem item : items) {
+      if (item == null || item.isLeaf()) {
+        continue;
+      }
+      if (item.children() == null || item.children().isEmpty()) {
+        ResourceEntity exact = resolveExactEntity(item, entitiesById, entitiesBySourceKey);
+        if (exact != null && exact.id > 0) {
+          parentIds.add(exact.id);
+        }
+      }
+    }
+
+    Map<Long, List<ResourceEntity>> childrenByParentId = new HashMap<>();
+    if (!parentIds.isEmpty()) {
+      for (ResourceEntity child : resourceDao.getByParentIds(new ArrayList<>(parentIds))) {
+        if (child != null) {
+          childrenByParentId
+              .computeIfAbsent(child.parentId, ignored -> new ArrayList<>())
+              .add(child);
+        }
+      }
+    }
+
+    for (ResourceItem item : items) {
+      if (item != null
+          && hasCompleteLocalMediaCached(item, entitiesById, entitiesBySourceKey, childrenByParentId)) {
+        downloadedKeys.add(item.key());
+      }
+    }
+    return downloadedKeys;
+  }
+
+  private static void collectLookupRefs(
+      List<ResourceItem> items,
+      Set<Long> idSet,
+      Map<Platform, Set<String>> sourceKeysByPlatform) {
+    if (items == null) {
+      return;
+    }
+    for (ResourceItem item : items) {
+      if (item == null) {
+        continue;
+      }
+      if (item.id() != null && item.id() > 0) {
+        idSet.add(item.id());
+      }
+      if (item.sourceKey() != null && !item.sourceKey().isBlank()) {
+        Platform platform = item.platform() == null ? Platform.DOUYIN : item.platform();
+        sourceKeysByPlatform
+            .computeIfAbsent(platform, ignored -> new HashSet<>())
+            .add(item.sourceKey());
+      }
+      if (item.children() != null && !item.children().isEmpty()) {
+        collectLookupRefs(item.children(), idSet, sourceKeysByPlatform);
+      }
+    }
+  }
+
+  private static String platformSourceKey(Platform platform, String sourceKey) {
+    return (platform == null ? Platform.DOUYIN : platform).name() + ":" + sourceKey;
+  }
+
+  @Nullable
+  private static ResourceEntity resolveExactEntity(
+      ResourceItem item,
+      Map<Long, ResourceEntity> entitiesById,
+      Map<String, ResourceEntity> entitiesBySourceKey) {
+    if (item == null) {
+      return null;
+    }
+    if (item.id() != null && item.id() > 0) {
+      ResourceEntity byId = entitiesById.get(item.id());
+      if (byId != null) {
+        return byId;
+      }
+    }
+    if (item.sourceKey() != null && !item.sourceKey().isBlank()) {
+      return entitiesBySourceKey.get(platformSourceKey(item.platform(), item.sourceKey()));
+    }
+    return null;
+  }
+
+  private static boolean hasCompleteLocalMediaCached(
+      ResourceItem item,
+      Map<Long, ResourceEntity> entitiesById,
+      Map<String, ResourceEntity> entitiesBySourceKey,
+      Map<Long, List<ResourceEntity>> childrenByParentId) {
     if (item == null) {
       return false;
     }
     if (item.isLeaf() && hasLocalFile(item.downloadPath())) {
       return true;
     }
-
-    ResourceEntity exactTarget = resolveExactEntity(resourceDao, item);
+    ResourceEntity exactTarget = resolveExactEntity(item, entitiesById, entitiesBySourceKey);
     if (item.isLeaf()) {
       return exactTarget != null && hasLocalFile(exactTarget.downloadPath);
     }
-
     if (item.children() != null && !item.children().isEmpty()) {
       for (ResourceItem child : item.children()) {
-        if (!hasCompleteLocalMedia(resourceDao, child)) {
+        if (!hasCompleteLocalMediaCached(
+            child, entitiesById, entitiesBySourceKey, childrenByParentId)) {
           return false;
         }
       }
       return true;
     }
-
     if (exactTarget == null) {
       return false;
     }
-
-    List<ResourceEntity> children = resourceDao.getByParentId(exactTarget.id);
+    List<ResourceEntity> children = childrenByParentId.getOrDefault(exactTarget.id, List.of());
     if (children.isEmpty()) {
       return hasLocalFile(item.downloadPath()) || hasLocalFile(exactTarget.downloadPath);
     }
@@ -390,6 +507,11 @@ public final class ResourceActions {
       }
     }
     return true;
+  }
+
+  public static boolean hasCompleteLocalMedia(
+      @NonNull ResourceDao resourceDao, @Nullable ResourceItem item) {
+    return item != null && findDownloadedKeys(resourceDao, List.of(item)).contains(item.key());
   }
 
   public static boolean consolidateTopLevelResources(@NonNull ResourceDao resourceDao) {
@@ -567,6 +689,11 @@ public final class ResourceActions {
         && duplicate.authorNickname != null
         && !duplicate.authorNickname.isBlank()) {
       primary.authorNickname = duplicate.authorNickname;
+    }
+    if ((primary.authorSecUserId == null || primary.authorSecUserId.isBlank())
+        && duplicate.authorSecUserId != null
+        && !duplicate.authorSecUserId.isBlank()) {
+      primary.authorSecUserId = duplicate.authorSecUserId;
     }
     primary.childrenNum = Math.max(primary.childrenNum, duplicate.childrenNum);
     primary.createTime = Math.max(primary.createTime, duplicate.createTime);

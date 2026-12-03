@@ -8,7 +8,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.Toast;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
@@ -27,11 +26,10 @@ public class MainActivity extends AppCompatActivity {
   private static final long EXIT_CONFIRM_WINDOW_MS = 2000L;
   private final Handler mainHandler = new Handler(Looper.getMainLooper());
   private View clipboardPrompt;
-  private View topPromptAnchor;
+  private Runnable checkClipboardRunnable;
   private Runnable hideClipboardPromptRunnable;
   private Runnable clearExitPendingRunnable;
   private long lastBackPressedAt;
-  private int systemBarTopInset;
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
@@ -52,7 +50,6 @@ public class MainActivity extends AppCompatActivity {
 
     findViewById(R.id.downloadButton).setOnClickListener(v -> onDownloadClick());
     clipboardPrompt = findViewById(R.id.clipboardPrompt);
-    topPromptAnchor = findViewById(R.id.topPromptAnchor);
     findViewById(R.id.clipboardPromptDismiss).setOnClickListener(v -> hideClipboardPrompt());
     findViewById(R.id.clipboardPromptLoad)
         .setOnClickListener(
@@ -63,6 +60,7 @@ public class MainActivity extends AppCompatActivity {
                 return;
               }
               hideClipboardPrompt();
+              AppPrefs.setLastAutoOpenedClipboardLink(this, text);
               openResourceFromShareText(text);
             });
 
@@ -70,9 +68,7 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.main),
         (v, insets) -> {
           var systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-          systemBarTopInset = systemBars.top;
           v.setPadding(systemBars.left, 0, systemBars.right, systemBars.bottom);
-          updateClipboardPromptAnchor();
           return insets;
         });
   }
@@ -103,7 +99,20 @@ public class MainActivity extends AppCompatActivity {
   protected void onResume() {
     super.onResume();
     if (((DYDownloaderApp) getApplication()).consumeClipboardCheckPending()) {
-      findViewById(R.id.main).postDelayed(this::maybeShowClipboardLoadPrompt, 250);
+      if (checkClipboardRunnable != null) {
+        mainHandler.removeCallbacks(checkClipboardRunnable);
+      }
+      checkClipboardRunnable = this::checkClipboardLink;
+      mainHandler.postDelayed(checkClipboardRunnable, 250);
+    }
+  }
+
+  @Override
+  protected void onPause() {
+    super.onPause();
+    if (checkClipboardRunnable != null) {
+      mainHandler.removeCallbacks(checkClipboardRunnable);
+      checkClipboardRunnable = null;
     }
   }
 
@@ -153,9 +162,22 @@ public class MainActivity extends AppCompatActivity {
     dialog.show();
   }
 
-  private void maybeShowClipboardLoadPrompt() {
+  private void checkClipboardLink() {
+    if (isFinishing() || isDestroyed()) {
+      return;
+    }
     String text = getClipboardText();
-    if (text == null || !looksLikeSupportedLink(text)) {
+    if (!looksLikeSupportedLink(text)) {
+      return;
+    }
+    if (AppPrefs.shouldAutoOpenClipboardLink(this)) {
+      String key = AppPrefs.canonicalClipboardKey(text);
+      if (AppPrefs.shouldAutoOpenClipboardKey(
+          AppPrefs.getLastAutoOpenedClipboardLink(this), key)) {
+        AppPrefs.setLastAutoOpenedClipboardLink(this, key);
+        hideClipboardPrompt();
+        openResourceFromShareText(text);
+      }
       return;
     }
     showClipboardPrompt();
@@ -175,6 +197,10 @@ public class MainActivity extends AppCompatActivity {
   @Override
   protected void onDestroy() {
     super.onDestroy();
+    if (checkClipboardRunnable != null) {
+      mainHandler.removeCallbacks(checkClipboardRunnable);
+      checkClipboardRunnable = null;
+    }
     hideClipboardPrompt();
     if (clearExitPendingRunnable != null) {
       mainHandler.removeCallbacks(clearExitPendingRunnable);
@@ -186,9 +212,12 @@ public class MainActivity extends AppCompatActivity {
     if (clipboardPrompt == null) {
       return;
     }
-    updateClipboardPromptAnchor();
+    clipboardPrompt.animate().cancel();
+    clipboardPrompt.setAlpha(0f);
+    clipboardPrompt.setTranslationY(24f);
     clipboardPrompt.setVisibility(View.VISIBLE);
     clipboardPrompt.bringToFront();
+    clipboardPrompt.animate().alpha(1f).translationY(0f).setDuration(200).start();
     if (hideClipboardPromptRunnable != null) {
       mainHandler.removeCallbacks(hideClipboardPromptRunnable);
     }
@@ -202,19 +231,8 @@ public class MainActivity extends AppCompatActivity {
       hideClipboardPromptRunnable = null;
     }
     if (clipboardPrompt != null) {
+      clipboardPrompt.animate().cancel();
       clipboardPrompt.setVisibility(View.GONE);
-    }
-  }
-
-  private void updateClipboardPromptAnchor() {
-    if (topPromptAnchor == null) {
-      return;
-    }
-    ViewGroup.LayoutParams anchorLayout = topPromptAnchor.getLayoutParams();
-    int promptOffset = systemBarTopInset + resolveToolbarOffset();
-    if (anchorLayout.height != promptOffset) {
-      anchorLayout.height = promptOffset;
-      topPromptAnchor.setLayoutParams(anchorLayout);
     }
   }
 
@@ -238,18 +256,5 @@ public class MainActivity extends AppCompatActivity {
     }
     clearExitPendingRunnable = () -> lastBackPressedAt = 0L;
     mainHandler.postDelayed(clearExitPendingRunnable, EXIT_CONFIRM_WINDOW_MS);
-  }
-
-  private int resolveToolbarOffset() {
-    android.util.TypedValue value = new android.util.TypedValue();
-    if (getTheme().resolveAttribute(android.R.attr.actionBarSize, value, true)) {
-      return android.util.TypedValue.complexToDimensionPixelSize(
-          value.data, getResources().getDisplayMetrics());
-    }
-    return dpToPx(56);
-  }
-
-  private int dpToPx(int dp) {
-    return Math.round(dp * getResources().getDisplayMetrics().density);
   }
 }
