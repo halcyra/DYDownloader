@@ -346,8 +346,6 @@ final class ABogusGenerator {
     return out;
   }
 
-  // SM3（标准实现，与上游 src/encrypt/sm3.py 一致）
-
   private static final int[] SM3_IV = {
     0x7380166F, 0x4914B2B9, 0x172442D7, 0xDA8A0600,
     0xA96F30BC, 0x163138AA, 0xE38DEE4D, 0xB0FB0E4E,

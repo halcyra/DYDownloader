@@ -57,7 +57,10 @@ public final class DouyinDownloader {
       Pattern.compile("(?:^|[?&])(?:mix_id|mixId|collectionId)=(\\d{5,25})(?:&|$)");
   private static final Pattern MIX_ID_JSON_PATTERN =
       Pattern.compile("\"(?:mix_id|mixId|collectionId)\"\\s*:\\s*\"?(\\d{5,25})\"?");
-  private static final int DEFAULT_MAX_PAGES = 200;
+  private static final int DEFAULT_MAX_PAGES = 500;
+  private static final int MAX_ACCOUNT_PAGE_ATTEMPTS = 3;
+  private static final int MAX_CONSECUTIVE_EMPTY_PAGES = 5;
+  private static final long[] PAGE_RETRY_DELAYS_MS = {500L, 1200L};
   private static final int ACCOUNT_PAGE_SIZE = 18;
   private static final int MIX_PAGE_SIZE = 12;
   private static final List<String> TRUSTED_HOSTS = List.of("douyin.com", "iesdouyin.com");
@@ -89,6 +92,7 @@ public final class DouyinDownloader {
   private final String defaultCookie;
   private final Object callTag = new Object();
   private volatile boolean cancelled;
+  private volatile boolean incompletePagination;
 
   public DouyinDownloader(String cookie) {
     this(SHARED_CLIENT, cookie);
@@ -113,6 +117,10 @@ public final class DouyinDownloader {
         call.cancel();
       }
     }
+  }
+
+  public boolean hasIncompletePagination() {
+    return incompletePagination;
   }
 
   public String resolveShareUrl(String shareLink) {
@@ -151,7 +159,7 @@ public final class DouyinDownloader {
     extraParams.put("max_cursor", String.valueOf(cursor));
     extraParams.put("locate_query", "false");
     extraParams.put("show_live_replay_strategy", "1");
-    extraParams.put("need_time_list", "1");
+    extraParams.put("need_time_list", cursor == 0L ? "1" : "0");
     extraParams.put("time_list_query", "0");
     extraParams.put("whale_cut_token", "");
     extraParams.put("cut_version", "1");
@@ -394,36 +402,32 @@ public final class DouyinDownloader {
       throw new AuthRequiredException("Login cookies (UIFID) required for account work list");
     }
 
+    incompletePagination = false;
     long cursor = 0;
     boolean hasMore = true;
     int pageCount = 0;
+    int emptyStreak = 0;
     long lastCursor = Long.MIN_VALUE;
     List<JsonNode> awemeList = new ArrayList<>();
     LinkedHashSet<String> seenAwemeIds = new LinkedHashSet<>();
     String accountReferer = "https://www.douyin.com/user/" + secUserId;
+    String postApi = "https://www.douyin.com/aweme/v1/web/aweme/post/";
 
-    while (hasMore && pageCount < DEFAULT_MAX_PAGES && !cancelled && !Thread.currentThread().isInterrupted()) {
-      if (pageCount > 0) {
-        try {
-          Thread.sleep(250L);
-        } catch (InterruptedException ignored) {
-          Thread.currentThread().interrupt();
-          break;
-        }
+    while (hasMore
+        && pageCount < DEFAULT_MAX_PAGES
+        && !cancelled
+        && !Thread.currentThread().isInterrupted()) {
+      if (pageCount > 0 && !sleepInterruptibly(250L)) {
+        incompletePagination = true;
+        break;
       }
       Map<String, String> extraParams = buildAccountListParams(secUserId, cursor);
-      String postApi = "https://www.douyin.com/aweme/v1/web/aweme/post/";
-      String query = buildWebListQuery(extraParams, cookie, postApi);
       JsonNode pageData;
       try {
-        pageData =
-            fetchPagedAwemeList(
-                Collections.singletonList(postApi + "?" + query),
-                cookie,
-                "account",
-                accountReferer);
+        pageData = fetchAccountPageWithRecovery(postApi, extraParams, cookie, accountReferer);
       } catch (IOException webError) {
         if (!awemeList.isEmpty()) {
+          incompletePagination = true;
           break;
         }
         throw webError;
@@ -432,6 +436,7 @@ public final class DouyinDownloader {
       JsonNode items = pageData.path("aweme_list");
       if (!items.isArray()) {
         if (!awemeList.isEmpty()) {
+          incompletePagination = true;
           break;
         }
         throw new IOException("aweme_list is missing in account list response");
@@ -451,12 +456,14 @@ public final class DouyinDownloader {
         onPageNodes.accept(pageNodes);
       }
 
+      emptyStreak = pageNodes.isEmpty() ? emptyStreak + 1 : 0;
       hasMore = parseHasMore(pageData.path("has_more"));
       long nextCursor = pageData.path("max_cursor").asLong(cursor);
       pageCount++;
 
       if (hasMore
-          && (pageNodes.isEmpty()
+          && (emptyStreak >= MAX_CONSECUTIVE_EMPTY_PAGES
+              || nextCursor <= 0
               || nextCursor == cursor
               || (lastCursor != Long.MIN_VALUE && nextCursor == lastCursor))) {
         break;
@@ -468,23 +475,54 @@ public final class DouyinDownloader {
     return awemeList;
   }
 
+  private JsonNode fetchAccountPageWithRecovery(
+      String postApi, Map<String, String> extraParams, String cookie, String accountReferer)
+      throws IOException {
+    IOException lastError = null;
+    for (int attempt = 0; attempt < MAX_ACCOUNT_PAGE_ATTEMPTS; attempt++) {
+      if (attempt > 0 && !sleepInterruptibly(PAGE_RETRY_DELAYS_MS[attempt - 1])) {
+        throw new IOException("Request cancelled");
+      }
+      String query = buildWebListQuery(extraParams, cookie, postApi);
+      try {
+        return fetchPagedAwemeList(
+            Collections.singletonList(postApi + "?" + query),
+            cookie,
+            "account",
+            accountReferer);
+      } catch (IOException error) {
+        lastError = error;
+      }
+    }
+    throw lastError;
+  }
+
+  private boolean sleepInterruptibly(long millis) {
+    if (cancelled || Thread.currentThread().isInterrupted()) {
+      return false;
+    }
+    try {
+      Thread.sleep(millis);
+      return !cancelled;
+    } catch (InterruptedException ignored) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
+  }
+
   private List<JsonNode> fetchMixAwemeList(String mixId, String cookie)
       throws IOException {
     long cursor = 0;
     boolean hasMore = true;
     int pageCount = 0;
+    int emptyStreak = 0;
     long lastCursor = Long.MIN_VALUE;
     List<JsonNode> awemeList = new ArrayList<>();
     LinkedHashSet<String> seenAwemeIds = new LinkedHashSet<>();
 
     while (hasMore && pageCount < DEFAULT_MAX_PAGES && !cancelled && !Thread.currentThread().isInterrupted()) {
-      if (pageCount > 0) {
-        try {
-          Thread.sleep(150L);
-        } catch (InterruptedException ignored) {
-          Thread.currentThread().interrupt();
-          break;
-        }
+      if (pageCount > 0 && !sleepInterruptibly(150L)) {
+        break;
       }
       Map<String, String> extraParams = new LinkedHashMap<>();
       extraParams.put("mix_id", mixId);
@@ -528,12 +566,14 @@ public final class DouyinDownloader {
         }
       }
 
+      emptyStreak = newItemCount == 0 ? emptyStreak + 1 : 0;
       hasMore = parseHasMore(pageData.path("has_more"));
       long nextCursor = pageData.path("cursor").asLong(cursor);
       pageCount++;
 
       if (hasMore
-          && (newItemCount == 0
+          && (emptyStreak >= MAX_CONSECUTIVE_EMPTY_PAGES
+              || nextCursor <= 0
               || nextCursor == cursor
               || (lastCursor != Long.MIN_VALUE && nextCursor == lastCursor))) {
         break;

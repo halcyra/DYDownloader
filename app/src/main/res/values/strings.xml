@@ -9,8 +9,6 @@
     <string name="action_share">Share</string>
     <string name="action_view_author">Author profile</string>
     <string name="author_homepage_label">%1$s Profile</string>
-    <string name="action_copy_caption">Copy caption</string>
-    <string name="caption_copied">Caption copied</string>
     <string name="download">Download</string>
     <string name="download_with_count">Download (%1$d)</string>
     <string name="home_empty_title">No downloads yet</string>
@@ -46,7 +44,6 @@
     <string name="cookies_platform_tiktok" translatable="false">TikTok</string>
     <string name="retry">Retry</string>
     <string name="dialog_batch_delete_title">Batch Delete</string>
-    <string name="dialog_detail_title">Detail</string>
     <string name="dialog_cancel">Cancel</string>
     <string name="dialog_ok">OK</string>
     <string name="dialog_delete_single_message">Delete this item?</string>
@@ -64,6 +61,7 @@
     <string name="resource_login_required_hint">Loading an author profile requires logging into %1$s Cookies first. Please sign in under Cookies and try again.</string>
     <string name="resource_open_cookies">Open Cookies</string>
     <string name="resource_no_works_found">No works found</string>
+    <string name="resource_partial_load_warning">Some creator posts failed to load; the list may be incomplete</string>
     <string name="resource_filter_all">All</string>
     <string name="resource_filter_images">Images</string>
     <string name="resource_filter_videos">Videos</string>
@@ -77,6 +75,7 @@
     <string name="resource_check_disabled_state">Unavailable</string>
     <string name="contents_nonexistent">Contents nonexistent</string>
     <string name="resource_photo_label">%1$s - Photo %2$d</string>
+    <string name="resource_video_cover_label">%1$s - Cover</string>
     <string name="download_child_photo">Photo %1$02d</string>
     <string name="download_child_cover">Cover</string>
     <string name="download_child_video">Video</string>

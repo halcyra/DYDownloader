@@ -11,7 +11,6 @@ import android.view.LayoutInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
@@ -41,7 +40,6 @@ import com.hhst.dydownloader.model.CardType;
 import com.hhst.dydownloader.model.Platform;
 import com.hhst.dydownloader.model.ResourceItem;
 import com.hhst.dydownloader.share.AuthorLinks;
-import com.squareup.picasso.Picasso;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -676,67 +674,6 @@ public class HomeFragment extends Fragment
                         .putExtra(ResourceActivity.EXTRA_REFERRER, ResourceActivity.REFERRER_HOME));
               });
         });
-  }
-
-  @Override
-  public void onCardLongClick(HomeCard card) {
-    View view = LayoutInflater.from(getContext()).inflate(R.layout.dialog_card_detail, null);
-    ImageView imageView = view.findViewById(R.id.dialogImage);
-    ResourceItem item = card.item();
-    if (item.thumbnailUrl() != null && !item.thumbnailUrl().isEmpty()) {
-      Picasso.get()
-          .load(item.thumbnailUrl())
-          .placeholder(R.drawable.ic_placeholder)
-          .error(item.imageResId())
-          .into(imageView);
-    } else {
-      imageView.setImageResource(item.imageResId());
-    }
-    ((TextView) view.findViewById(R.id.dialogText)).setText(item.text());
-    View authorCard = view.findViewById(R.id.dialogAuthorCard);
-    TextView authorText = view.findViewById(R.id.dialogAuthorText);
-    View copyCard = view.findViewById(R.id.dialogCopyCard);
-    var dialog =
-        new MaterialAlertDialogBuilder(requireContext())
-            .setTitle(R.string.dialog_detail_title)
-            .setView(view)
-            .setPositiveButton(R.string.dialog_ok, null)
-            .create();
-    boolean hasAuthor = false;
-    if (authorCard != null && authorText != null) {
-      String authorUrl = AuthorLinks.buildAuthorUrl(item.platform(), item.authorSecUserId());
-      if (!authorUrl.isBlank()) {
-        hasAuthor = true;
-        String authorName = resolveAuthorDisplayName(item);
-        authorText.setText(getString(R.string.author_homepage_label, authorName));
-        authorCard.setVisibility(View.VISIBLE);
-        authorCard.setOnClickListener(
-            v -> {
-              dialog.dismiss();
-              openAuthorHomepage(item);
-            });
-      }
-    }
-    if (copyCard != null && item.text() != null && !item.text().isBlank()) {
-      if (!hasAuthor && copyCard.getLayoutParams() instanceof ViewGroup.MarginLayoutParams lp) {
-        lp.setMarginStart(0);
-        copyCard.setLayoutParams(lp);
-      }
-      copyCard.setVisibility(View.VISIBLE);
-      copyCard.setOnClickListener(
-          v -> {
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
-            var clipboard =
-                (android.content.ClipboardManager)
-                    requireContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-            if (clipboard != null) {
-              clipboard.setPrimaryClip(
-                  android.content.ClipData.newPlainText(item.text(), item.text()));
-              Toast.makeText(getContext(), R.string.caption_copied, Toast.LENGTH_SHORT).show();
-            }
-          });
-    }
-    dialog.show();
   }
 
   @Override

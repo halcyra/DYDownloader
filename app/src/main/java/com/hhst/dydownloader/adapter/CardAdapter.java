@@ -114,13 +114,6 @@ public class CardAdapter extends RecyclerView.Adapter<CardAdapter.CardViewHolder
           if (selectionMode) toggleSelection(card, currentPosition);
           else listener.onCardClick(card);
         });
-    holder.itemView.setOnLongClickListener(
-        v -> {
-          if (!selectionMode && holder.getBindingAdapterPosition() != RecyclerView.NO_POSITION) {
-            listener.onCardLongClick(card);
-          }
-          return true;
-        });
     holder.cardMore.setOnClickListener(
         v -> {
           if (!selectionMode && holder.getBindingAdapterPosition() != RecyclerView.NO_POSITION) {
@@ -259,8 +252,6 @@ public class CardAdapter extends RecyclerView.Adapter<CardAdapter.CardViewHolder
 
   public interface OnCardClickListener {
     void onCardClick(HomeCard card);
-
-    void onCardLongClick(HomeCard card);
 
     default void onCardMoreClick(HomeCard card, View anchorView) {}
 

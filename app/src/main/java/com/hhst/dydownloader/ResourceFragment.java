@@ -91,6 +91,7 @@ public class ResourceFragment extends Fragment
   private final List<CompletableFuture<ProbeResult>> activeProbeFutures = new ArrayList<>();
   private CompletableFuture<?> resolveFuture;
   private volatile DouyinDownloader activeDouyinDownloader;
+  private volatile LinkKind resolvedLinkKind = LinkKind.UNKNOWN;
   private int loadGeneration = 0;
   private int mediaStateGeneration = 0;
   private ExecutorService dbExecutor;
@@ -376,6 +377,7 @@ public class ResourceFragment extends Fragment
       DouyinDownloader douyinDownloader,
       ExecutorService exec,
       int generation) {
+    resolvedLinkKind = probePlan.kind();
     AtomicBoolean streamedAccount = new AtomicBoolean(false);
     List<CompletableFuture<ProbeResult>> probeFutures =
         createProbeFutures(
@@ -400,8 +402,11 @@ public class ResourceFragment extends Fragment
             if (result != null && !result.profiles().isEmpty()) {
               if (resolved.compareAndSet(false, true)) {
                 cancelOtherProbes(probeFutures, probeFuture);
+                boolean incomplete =
+                    douyinDownloader != null && douyinDownloader.hasIncompletePagination();
                 activeDouyinDownloader = null;
-                applyLoadedProfiles(result.profiles(), result.rootType(), generation);
+                applyLoadedProfiles(
+                    result.profiles(), result.rootType(), generation, incomplete);
               }
               return;
             }
@@ -410,6 +415,8 @@ public class ResourceFragment extends Fragment
               return;
             }
 
+            boolean incomplete =
+                douyinDownloader != null && douyinDownloader.hasIncompletePagination();
             activeDouyinDownloader = null;
             if (streamedAccount.get()) {
               mainHandler.post(
@@ -423,6 +430,13 @@ public class ResourceFragment extends Fragment
                     }
                     if (getActivity() instanceof ResourceActivity activity) {
                       activity.setPagingActive(false);
+                    }
+                    if (incomplete && getContext() != null) {
+                      Toast.makeText(
+                              getContext(),
+                              R.string.resource_partial_load_warning,
+                              Toast.LENGTH_LONG)
+                          .show();
                     }
                   });
               return;
@@ -440,7 +454,8 @@ public class ResourceFragment extends Fragment
             }
 
             if (resolved.compareAndSet(false, true)) {
-              applyLoadedProfiles(aggregated.profiles(), aggregated.rootType(), generation);
+              applyLoadedProfiles(
+                  aggregated.profiles(), aggregated.rootType(), generation, incomplete);
             }
           });
     }
@@ -639,7 +654,8 @@ public class ResourceFragment extends Fragment
     if (pageProfiles == null || pageProfiles.isEmpty()) {
       return;
     }
-    String resultTitle = resolveAccountTitle(pageProfiles, "");
+    String fallbackTitle = title != null ? title.trim() : "";
+    String resultTitle = resolveAccountTitle(pageProfiles, fallbackTitle);
     String downloadGroupDir =
         StoragePathUtils.joinSegments(resolveAccountTitle(pageProfiles, resultTitle));
     List<ResourceItem> pageItems = buildResourceItems(pageProfiles, rootType, downloadGroupDir);
@@ -721,7 +737,7 @@ public class ResourceFragment extends Fragment
   }
 
   private void applyLoadedProfiles(
-      List<AwemeProfile> allProfiles, CardType rootType, int generation) {
+      List<AwemeProfile> allProfiles, CardType rootType, int generation, boolean incomplete) {
     if (allProfiles == null || allProfiles.isEmpty()) {
       showNoWorksFound(generation);
       return;
@@ -783,6 +799,11 @@ public class ResourceFragment extends Fragment
             updateAuthorEntry();
           }
           applyResourceFilter();
+          if (incomplete && getContext() != null) {
+            Toast.makeText(
+                    getContext(), R.string.resource_partial_load_warning, Toast.LENGTH_LONG)
+                .show();
+          }
         });
   }
 
@@ -807,6 +828,9 @@ public class ResourceFragment extends Fragment
   }
 
   private LinkKind resolveShareLinkKind() {
+    if (resolvedLinkKind != LinkKind.UNKNOWN) {
+      return resolvedLinkKind;
+    }
     return ShareLinkResolver.resolve(shareLink).kind();
   }
 
@@ -1231,7 +1255,8 @@ public class ResourceFragment extends Fragment
     if (profile.downloadUrls().isEmpty()) {
       return List.of();
     }
-    return List.of(
+    List<ResourceItem> items = new ArrayList<>(2);
+    items.add(
         createMediaItem(
             profile,
             parentTitle,
@@ -1240,6 +1265,18 @@ public class ResourceFragment extends Fragment
             profile.awemeId() + "#video",
             profile.downloadUrls(),
             storageDir));
+    if (profile.thumbnailUrl() != null && !profile.thumbnailUrl().isBlank()) {
+      items.add(
+          createMediaItem(
+              profile,
+              getString(R.string.resource_video_cover_label, parentTitle),
+              CardType.PHOTO,
+              profile.thumbnailUrl(),
+              profile.awemeId() + "#cover",
+              List.of(profile.thumbnailUrl()),
+              storageDir));
+    }
+    return items;
   }
 
   private List<ResourceItem> createPhotoItems(

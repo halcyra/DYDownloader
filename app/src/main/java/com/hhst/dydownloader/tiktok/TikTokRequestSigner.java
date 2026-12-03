@@ -346,7 +346,6 @@ public final class TikTokRequestSigner {
     long keySum = 0;
     for (int i = 0; i < keyWords.length; i++) {
       byte[] wordBytes = be(keyWords[i] & MASK32, 4);
-      // 小端字节序
       keyBytes[4 * i] = wordBytes[3];
       keyBytes[4 * i + 1] = wordBytes[2];
       keyBytes[4 * i + 2] = wordBytes[1];
@@ -410,7 +409,6 @@ public final class TikTokRequestSigner {
     fields.put(0x36, encodeField(String.valueOf(UB_CODE), ENCODER_A));
     fields.put(0x37, encodeField("0", ENCODER_A));
     fields.put(0x38, be(VM_STATE_HASH, 4));
-    // 占位：下方校验和会覆盖全部字段重新写入 0x20
     fields.put(0x20, encodeField("0", ENCODER_A));
     long checksum = 0;
     for (Map.Entry<Integer, byte[]> entry : fields.entrySet()) {

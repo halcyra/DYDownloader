@@ -119,7 +119,7 @@ public class ResourceAdapter extends RecyclerView.Adapter<ResourceAdapter.Resour
     boolean isLivePhoto = SourceKeyUtils.liveIndex(item.sourceKey()) >= 0;
     holder.resourceTypeIcon.setImageResource(
         isLivePhoto ? R.drawable.ic_live_photo : item.type().getIconResId());
-    if (!item.isLeaf() && item.childrenNum() > 1) {
+    if (!item.isLeaf() && item.imagePost() && item.childrenNum() > 1) {
       holder.resourceCountBadge.setText(String.valueOf(item.childrenNum()));
       holder.resourceCountBadge.setVisibility(View.VISIBLE);
     } else {

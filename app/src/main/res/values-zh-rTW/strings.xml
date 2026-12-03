@@ -8,8 +8,6 @@
     <string name="action_share">分享</string>
     <string name="action_view_author">查看作者主頁</string>
     <string name="author_homepage_label">%1$s 的主頁</string>
-    <string name="action_copy_caption">複製文案</string>
-    <string name="caption_copied">已複製文案</string>
     <string name="download">下載</string>
     <string name="download_with_count">下載 (%1$d)</string>
     <string name="home_empty_title">尚無下載內容</string>
@@ -42,7 +40,6 @@
     <string name="cookies_platform_douyin">抖音</string>
     <string name="retry">重試</string>
     <string name="dialog_batch_delete_title">批量刪除</string>
-    <string name="dialog_detail_title">詳情</string>
     <string name="dialog_cancel">取消</string>
     <string name="dialog_ok">確定</string>
     <string name="dialog_delete_single_message">刪除這項內容？</string>
@@ -60,6 +57,7 @@
     <string name="resource_login_required_hint">瀏覽作者主頁需要先登入%1$s帳號，請前往 Cookies 完成登入後重試。</string>
     <string name="resource_open_cookies">前往 Cookies</string>
     <string name="resource_no_works_found">未找到作品</string>
+    <string name="resource_partial_load_warning">部分作品載入中斷，列表可能不完整</string>
     <string name="resource_filter_all">全部</string>
     <string name="resource_filter_images">圖片</string>
     <string name="resource_filter_videos">影片</string>
@@ -68,6 +66,7 @@
     <string name="resource_download_to_view">請先下載後再查看內容</string>
     <string name="contents_nonexistent">內容不存在</string>
     <string name="resource_photo_label">%1$s - 圖片 %2$d</string>
+    <string name="resource_video_cover_label">%1$s - 封面</string>
     <string name="download_child_photo">圖片 %1$02d</string>
     <string name="download_child_cover">封面</string>
     <string name="download_child_video">影片</string>

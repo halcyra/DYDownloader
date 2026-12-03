@@ -30,7 +30,8 @@ public final class TikTokDownloader {
   private static final String DETAIL_API = "https://www.tiktok.com/api/item/detail/";
   private static final String ACCOUNT_LIST_API = "https://www.tiktok.com/api/post/item_list/";
   private static final String COLLECTION_LIST_API = "https://www.tiktok.com/api/mix/item_list/";
-  private static final int DEFAULT_MAX_PAGES = 200;
+  private static final int DEFAULT_MAX_PAGES = 500;
+  private static final int MAX_CONSECUTIVE_EMPTY_PAGES = 5;
   private static final int ACCOUNT_PAGE_SIZE = 16;
   private static final int COLLECTION_PAGE_SIZE = 30;
   private static final List<String> TRUSTED_SHARE_HOSTS = List.of("tiktok.com");
@@ -354,6 +355,7 @@ public final class TikTokDownloader {
     String cursor = "0";
     boolean hasMore = true;
     int pageCount = 0;
+    int emptyStreak = 0;
     String lastCursor = null;
     List<JsonNode> items = new ArrayList<>();
     LinkedHashSet<String> seenItemIds = new LinkedHashSet<>();
@@ -370,11 +372,12 @@ public final class TikTokDownloader {
 
       JsonNode pageData = fetchItemPage(ACCOUNT_LIST_API, params, cookie, "account");
       int newItems = appendUniqueItems(pageData.path("itemList"), items, seenItemIds, "account");
+      emptyStreak = newItems == 0 ? emptyStreak + 1 : 0;
       hasMore = parseHasMore(pageData.path("hasMore"));
       String nextCursor = parseCursor(pageData.path("cursor"), cursor);
       pageCount++;
       if (hasMore
-          && (newItems == 0
+          && (emptyStreak >= MAX_CONSECUTIVE_EMPTY_PAGES
               || cursor.equals(nextCursor)
               || (lastCursor != null && lastCursor.equals(nextCursor)))) {
         break;
@@ -392,6 +395,7 @@ public final class TikTokDownloader {
     String cursor = "0";
     boolean hasMore = true;
     int pageCount = 0;
+    int emptyStreak = 0;
     String lastCursor = null;
     List<JsonNode> items = new ArrayList<>();
     LinkedHashSet<String> seenItemIds = new LinkedHashSet<>();
@@ -405,11 +409,12 @@ public final class TikTokDownloader {
 
       JsonNode pageData = fetchItemPage(COLLECTION_LIST_API, params, cookie, "collection");
       int newItems = appendUniqueItems(pageData.path("itemList"), items, seenItemIds, "collection");
+      emptyStreak = newItems == 0 ? emptyStreak + 1 : 0;
       hasMore = parseHasMore(pageData.path("hasMore"));
       String nextCursor = parseCursor(pageData.path("cursor"), cursor);
       pageCount++;
       if (hasMore
-          && (newItems == 0
+          && (emptyStreak >= MAX_CONSECUTIVE_EMPTY_PAGES
               || cursor.equals(nextCursor)
               || (lastCursor != null && lastCursor.equals(nextCursor)))) {
         break;
