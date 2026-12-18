@@ -8,6 +8,7 @@
     tools:context=".MainActivity">
 
     <androidx.fragment.app.FragmentContainerView
+        android:id="@+id/fragmentContainer"
         android:name="com.hhst.dydownloader.HomeFragment"
         android:layout_width="0dp"
         android:layout_height="0dp"
