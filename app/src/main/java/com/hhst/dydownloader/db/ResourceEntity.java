@@ -29,7 +29,7 @@ public class ResourceEntity {
   public int childrenNum;
   public boolean isLeaf;
   public String downloadPath; // null if not downloaded
-  public String thumbnailUrl; // thumbnail URL for async loading
+  public String thumbnailUrl;
   public String sourceKey;
   public int progress;
   public String status;

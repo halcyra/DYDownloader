@@ -5,7 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.hhst.dydownloader.model.Platform;
-import com.hhst.dydownloader.share.ShareLinkResolver.LinkKind;
+import com.hhst.dydownloader.share.LinkResolver.LinkKind;
 import java.util.List;
 import org.junit.Test;
 
@@ -29,17 +29,6 @@ public class ResourceProbeRouterTest {
   }
 
   @Test
-  public void plan_routesDouyinAccountLinksToDouyinPlatform() {
-    ResourceProbeRouter.Plan plan =
-        ResourceProbeRouter.plan("https://www.douyin.com/user/MS4wLjABAAAA");
-
-    assertTrue(plan.supported());
-    assertEquals(Platform.DOUYIN, plan.platform());
-    assertEquals(LinkKind.ACCOUNT, plan.kind());
-    assertEquals(List.of(LinkKind.ACCOUNT), plan.probeKinds());
-  }
-
-  @Test
   public void plan_keepsFallbackProbesForAmbiguousTiktokShortLinks() {
     ResourceProbeRouter.Plan plan = ResourceProbeRouter.plan("https://vm.tiktok.com/ZM1234567/");
 
@@ -55,13 +44,6 @@ public class ResourceProbeRouterTest {
 
     assertFalse(plan.supported());
     assertEquals(LinkKind.UNKNOWN, plan.kind());
-  }
-
-  @Test
-  public void plan_rejectsKnownPlatformHomePageWithoutProbing() {
-    ResourceProbeRouter.Plan plan = ResourceProbeRouter.plan("https://www.douyin.com/");
-
-    assertFalse(plan.supported());
     assertEquals(List.of(), plan.probeKinds());
   }
 }

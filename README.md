@@ -38,7 +38,7 @@ Cookies 仅保存在设备本地，仅用于对应平台请求。下载内容保
 
 ## 构建
 
-使用 JDK 21 和 Android SDK 36：
+使用 JDK 17 和 Android SDK 36：
 
 ```sh
 ./gradlew :app:testDebugUnitTest :app:assembleDebug

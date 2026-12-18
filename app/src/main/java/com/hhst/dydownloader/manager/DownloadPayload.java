@@ -3,7 +3,6 @@ package com.hhst.dydownloader.manager;
 import com.hhst.dydownloader.douyin.AwemeProfile;
 import com.hhst.dydownloader.douyin.MediaType;
 import java.util.List;
-import java.util.Objects;
 
 record DownloadPayload(
     AwemeProfile profile,
@@ -13,7 +12,6 @@ record DownloadPayload(
     List<String> coverUrls) {
 
   DownloadPayload {
-    urls = Objects.requireNonNull(urls, "urls");
     mediaTypes = mediaTypes == null ? List.of() : List.copyOf(mediaTypes);
     coverUrls = coverUrls == null ? List.of() : List.copyOf(coverUrls);
   }

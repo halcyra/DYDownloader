@@ -1,13 +1,19 @@
 package com.hhst.dydownloader.tiktok;
 
+import android.util.Log;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hhst.dydownloader.douyin.AwemeProfile;
 import com.hhst.dydownloader.douyin.MediaType;
+import com.hhst.dydownloader.downloader.AccountPageSession;
+import com.hhst.dydownloader.model.AccountPage;
 import com.hhst.dydownloader.model.Platform;
+import com.hhst.dydownloader.util.Cookies;
 import com.hhst.dydownloader.util.HostAllowList;
+import com.hhst.dydownloader.util.JsonUrls;
 import com.hhst.dydownloader.util.ShareUrls;
 import java.io.IOException;
+import java.io.UnsupportedEncodingException;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -18,7 +24,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import okhttp3.OkHttpClient;
@@ -27,6 +32,7 @@ import okhttp3.Response;
 import okhttp3.ResponseBody;
 
 public final class TikTokDownloader {
+  private static final String TAG = "TikTokDownloader";
   private static final String DETAIL_API = "https://www.tiktok.com/api/item/detail/";
   private static final String ACCOUNT_LIST_API = "https://www.tiktok.com/api/post/item_list/";
   private static final String COLLECTION_LIST_API = "https://www.tiktok.com/api/mix/item_list/";
@@ -35,7 +41,7 @@ public final class TikTokDownloader {
   private static final int ACCOUNT_PAGE_SIZE = 16;
   private static final int COLLECTION_PAGE_SIZE = 30;
   private static final List<String> TRUSTED_SHARE_HOSTS = List.of("tiktok.com");
-  // 必须与签名使用的 UA 一致（X-Dynosaur 0x30 字段对 User-Agent 做指纹绑定）
+  // Must match the UA used for signing (the X-Dynosaur 0x30 field fingerprints the User-Agent)
   private static final String DEFAULT_USER_AGENT =
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
           + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36";
@@ -43,8 +49,9 @@ public final class TikTokDownloader {
 
   private final OkHttpClient httpClient;
   private final ObjectMapper objectMapper;
-  private final TikTokDeviceIdResolver deviceIdResolver;
+  private final DeviceIdResolver deviceIdResolver;
   private final String defaultCookie;
+  private final AccountPageSession accountSession = new AccountPageSession();
   private volatile String cachedDeviceId = "";
   private volatile String cachedCookieAdditions = "";
 
@@ -53,10 +60,10 @@ public final class TikTokDownloader {
   }
 
   public TikTokDownloader(OkHttpClient httpClient, String cookie) {
-    this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
+    this.httpClient = httpClient;
     this.objectMapper = new ObjectMapper();
-    this.deviceIdResolver = new TikTokDeviceIdResolver(httpClient);
-    this.defaultCookie = normalizeCookie(cookie);
+    this.deviceIdResolver = new DeviceIdResolver(httpClient);
+    this.defaultCookie = Cookies.normalize(cookie);
   }
 
   public static boolean isTrustedShareUrl(String url) {
@@ -97,9 +104,6 @@ public final class TikTokDownloader {
 
   @SafeVarargs
   private static <T> Optional<T> firstPresent(Optional<T>... candidates) {
-    if (candidates == null) {
-      return Optional.empty();
-    }
     for (Optional<T> candidate : candidates) {
       if (candidate != null && candidate.isPresent()) {
         return candidate;
@@ -142,6 +146,36 @@ public final class TikTokDownloader {
     return mapItemList(items);
   }
 
+  public AccountPage loadAccountPage(String link, String accountId, String cursor)
+      throws IOException {
+    if (accountId == null) {
+      ResolvedShareLink resolved = resolveShareLink(link, defaultCookie);
+      accountId = resolveSecUid(link, resolved.resolvedUrl(), defaultCookie);
+    }
+    DeviceCookieContext device = ensureDeviceId(defaultCookie);
+    String id = accountId;
+    return accountSession.load(
+        cursor, ACCOUNT_PAGE_SIZE, device.cookie(),
+        (position, count, cookie) -> requestAccountPage(id, device.deviceId(), cookie, position, count));
+  }
+
+  private AccountPage requestAccountPage(
+      String accountId, String deviceId, String cookie, String cursor, int count) throws IOException {
+    JsonNode data = fetchAccountPage(accountId, deviceId, cookie, cursor, count);
+    List<JsonNode> items = new ArrayList<>();
+    if (!data.path("itemList").isNull() || !data.hasNonNull("hasMore")) {
+      appendUniqueItems(data.path("itemList"), items, new LinkedHashSet<>(), "account");
+    }
+    String next = null;
+    if (!data.hasNonNull("hasMore")) {
+      next = cursor;
+    } else if (parseHasMore(data.path("hasMore"))) {
+      next = parseCursor(data.path("cursor"), cursor);
+      if ("0".equals(next)) next = cursor;
+    }
+    return new AccountPage(accountId, mapItemList(items), next);
+  }
+
   public List<AwemeProfile> collectMixWorksInfo(String mixShareLink)
       throws IOException {
     return collectMixWorksInfo(mixShareLink, defaultCookie);
@@ -162,7 +196,7 @@ public final class TikTokDownloader {
   }
 
   private ResolvedShareLink resolveShareLink(String shareLink, String cookie) {
-    String normalizedCookie = normalizeCookie(cookie);
+    String normalizedCookie = Cookies.normalize(cookie);
     Optional<String> extractedUrl = ShareUrls.firstUrl(shareLink);
     if (extractedUrl.isPresent() && !isTrustedShareUrl(extractedUrl.get())) {
       throw new IllegalArgumentException("Unsupported share link host");
@@ -192,13 +226,13 @@ public final class TikTokDownloader {
 
   private synchronized DeviceCookieContext ensureDeviceId(String cookie)
       throws IOException {
-    String normalizedCookie = normalizeCookie(cookie);
+    String normalizedCookie = Cookies.normalize(cookie);
     String mergedCookie = mergeCookies(normalizedCookie, cachedCookieAdditions);
     String deviceId = cachedDeviceId;
     if (!deviceId.isBlank()) {
       return new DeviceCookieContext(deviceId, mergedCookie);
     }
-    TikTokDeviceIdResolver.Result result;
+    DeviceIdResolver.Result result;
     try {
       result = deviceIdResolver.resolve(DEFAULT_USER_AGENT, mergedCookie);
     } catch (IOException e) {
@@ -229,7 +263,7 @@ public final class TikTokDownloader {
     String msToken = extractCookieField(deviceContext.cookie(), "msToken");
     Map<String, String> params = buildBaseParams(deviceContext.deviceId());
     params.put("itemId", itemId);
-    String query = TikTokRequestSigner.sign(params, DEFAULT_USER_AGENT, msToken);
+    String query = RequestSigner.sign(params, DEFAULT_USER_AGENT, msToken);
     String apiUrl = DETAIL_API + "?" + query;
 
     JsonNode item;
@@ -258,7 +292,7 @@ public final class TikTokDownloader {
       String itemId, String resolvedUrl, String cookie) {
     try {
       String html = fetchSharePageHtml(resolvedUrl, cookie);
-      Optional<String> itemStructJson = TikTokLinkParser.extractItemStructJson(html, itemId);
+      Optional<String> itemStructJson = LinkParser.extractItemStructJson(html, itemId);
       if (itemStructJson.isEmpty()) {
         return Optional.empty();
       }
@@ -273,8 +307,8 @@ public final class TikTokDownloader {
   }
 
   private String resolveItemId(String sourceText, String resolvedUrl) {
-    return TikTokLinkParser.extractItemId(resolvedUrl)
-        .or(() -> TikTokLinkParser.extractItemId(sourceText))
+    return LinkParser.extractItemId(resolvedUrl)
+        .or(() -> LinkParser.extractItemId(sourceText))
         .orElseThrow(() -> new IllegalArgumentException("Cannot extract itemId from shareLink"));
   }
 
@@ -283,7 +317,7 @@ public final class TikTokDownloader {
     Optional<String> secUid =
         firstPresent(extractSecUidFromUrl(resolvedUrl), extractSecUidFromUrl(sourceText));
     if (secUid.isEmpty() && (isAccountLink(resolvedUrl) || isAccountLink(sourceText))) {
-      secUid = TikTokLinkParser.extractSecUidFromHtml(fetchPageHtml(resolvedUrl, cookie));
+      secUid = LinkParser.extractSecUidFromHtml(fetchPageHtml(resolvedUrl, cookie));
     }
     return requireResolvedValue(secUid, "Cannot extract secUid from share link");
   }
@@ -292,8 +326,8 @@ public final class TikTokDownloader {
       throws IOException {
     Optional<String> collectionId =
         firstPresent(
-            TikTokLinkParser.extractCollectionId(resolvedUrl),
-            TikTokLinkParser.extractCollectionId(sourceText),
+            LinkParser.extractCollectionId(resolvedUrl),
+            LinkParser.extractCollectionId(sourceText),
             extractQueryValue(resolvedUrl, "collectionId"),
             extractQueryValue(sourceText, "collectionId"),
             extractQueryValue(resolvedUrl, "collectionid"),
@@ -303,7 +337,7 @@ public final class TikTokDownloader {
             extractQueryValue(resolvedUrl, "playlistid"),
             extractQueryValue(sourceText, "playlistid"));
     if (collectionId.isEmpty() && (isMixLink(resolvedUrl) || isMixLink(sourceText))) {
-      collectionId = TikTokLinkParser.extractCollectionId(fetchPageHtml(resolvedUrl, cookie));
+      collectionId = LinkParser.extractCollectionId(fetchPageHtml(resolvedUrl, cookie));
     }
     return requireResolvedValue(collectionId, "Cannot extract collectionId from share link");
   }
@@ -324,30 +358,51 @@ public final class TikTokDownloader {
     if (text == null || text.isBlank() || key == null || key.isBlank()) {
       return Optional.empty();
     }
+    String query;
     try {
-      String query = URI.create(text.trim()).getRawQuery();
-      if (query == null || query.isBlank()) {
-        return Optional.empty();
-      }
-      for (String part : query.split("&")) {
-        if (part == null || part.isBlank()) {
-          continue;
-        }
-        int separator = part.indexOf('=');
-        String currentKey = separator >= 0 ? part.substring(0, separator) : part;
-        if (!key.equals(currentKey)) {
-          continue;
-        }
-        String encodedValue = separator >= 0 ? part.substring(separator + 1) : "";
-        if (encodedValue.isBlank()) {
-          return Optional.empty();
-        }
-        return Optional.of(URLDecoder.decode(encodedValue, StandardCharsets.UTF_8.name()));
-      }
-      return Optional.empty();
-    } catch (Exception ignored) {
+      query = URI.create(text.trim()).getRawQuery();
+    } catch (IllegalArgumentException ignored) {
       return Optional.empty();
     }
+    if (query == null || query.isBlank()) {
+      return Optional.empty();
+    }
+    for (String part : query.split("&")) {
+      if (part == null || part.isBlank()) {
+        continue;
+      }
+      int separator = part.indexOf('=');
+      String currentKey = separator >= 0 ? part.substring(0, separator) : part;
+      if (!key.equals(currentKey)) {
+        continue;
+      }
+      String encodedValue = separator >= 0 ? part.substring(separator + 1) : "";
+      if (encodedValue.isBlank()) {
+        return Optional.empty();
+      }
+      try {
+        return Optional.of(URLDecoder.decode(encodedValue, StandardCharsets.UTF_8.name()));
+      } catch (UnsupportedEncodingException | IllegalArgumentException e) {
+        Log.w(TAG, "Cannot URL-decode query value for " + key, e);
+        return Optional.empty();
+      }
+    }
+    return Optional.empty();
+  }
+
+  private JsonNode fetchAccountPage(
+      String secUid, String deviceId, String cookie, String cursor, int count)
+      throws IOException {
+    Map<String, String> params = buildBaseParams(deviceId);
+    params.put("secUid", secUid);
+    params.put("count", String.valueOf(count));
+    params.put("cursor", cursor);
+    params.put("coverFormat", "2");
+    params.put("post_item_list_request_type", "0");
+    params.put("needPinnedItemIds", "true");
+    params.put("video_encoding", "dash");
+
+    return fetchItemPage(ACCOUNT_LIST_API, params, cookie, "account");
   }
 
   private List<JsonNode> fetchAccountItemList(String secUid, String deviceId, String cookie)
@@ -361,16 +416,7 @@ public final class TikTokDownloader {
     LinkedHashSet<String> seenItemIds = new LinkedHashSet<>();
 
     while (hasMore && pageCount < DEFAULT_MAX_PAGES) {
-      Map<String, String> params = buildBaseParams(deviceId);
-      params.put("secUid", secUid);
-      params.put("count", String.valueOf(ACCOUNT_PAGE_SIZE));
-      params.put("cursor", cursor);
-      params.put("coverFormat", "2");
-      params.put("post_item_list_request_type", "0");
-      params.put("needPinnedItemIds", "true");
-      params.put("video_encoding", "dash");
-
-      JsonNode pageData = fetchItemPage(ACCOUNT_LIST_API, params, cookie, "account");
+      JsonNode pageData = fetchAccountPage(secUid, deviceId, cookie, cursor, ACCOUNT_PAGE_SIZE);
       int newItems = appendUniqueItems(pageData.path("itemList"), items, seenItemIds, "account");
       emptyStreak = newItems == 0 ? emptyStreak + 1 : 0;
       hasMore = parseHasMore(pageData.path("hasMore"));
@@ -430,7 +476,7 @@ public final class TikTokDownloader {
       String apiUrl, Map<String, String> params, String cookie, String type)
       throws IOException {
     String msToken = extractCookieField(cookie, "msToken");
-    String query = TikTokRequestSigner.sign(params, DEFAULT_USER_AGENT, msToken);
+    String query = RequestSigner.sign(params, DEFAULT_USER_AGENT, msToken);
     JsonNode root;
     boolean validPayload;
     try {
@@ -440,11 +486,20 @@ public final class TikTokDownloader {
               .header("Accept", "*/*")
               .build();
       try (Response response = httpClient.newCall(request).execute()) {
+        if ("account".equals(type)) {
+          accountSession.receive(request, response);
+          if (response.code() == 401 || response.code() == 403) {
+            throw new AccountPageSession.LoginRequiredException("TikTok account access denied");
+          }
+        }
         ResponseBody body = response.body();
         String payload = body != null ? body.string() : "";
         root = objectMapper.readTree(payload);
-        validPayload = root.isObject();
+        validPayload = response.isSuccessful() && root != null && root.isObject()
+            && root.path("statusCode").asInt(0) == 0;
       }
+    } catch (AccountPageSession.LoginRequiredException | AccountPageSession.RateLimitException denied) {
+      throw denied;
     } catch (IOException | RuntimeException e) {
       throw new IOException("Failed to fetch TikTok " + type + " list", e);
     }
@@ -466,7 +521,7 @@ public final class TikTokDownloader {
         continue;
       }
       String itemId = item.path("id").asText("").trim();
-      if (!itemId.isEmpty() && !seenItemIds.add(itemId)) {
+      if (itemId.isEmpty() || !seenItemIds.add(itemId)) {
         continue;
       }
       target.add(item);
@@ -542,7 +597,7 @@ public final class TikTokDownloader {
     params.put("channel", "tiktok_web");
     params.put("cookie_enabled", "true");
     params.put("data_collection_enabled", "true");
-    params.put("device_id", deviceId == null ? "" : deviceId);
+    params.put("device_id", deviceId);
     params.put("device_platform", "web_pc");
     params.put("enable_cache", "true");
     params.put("focus_state", "true");
@@ -569,7 +624,7 @@ public final class TikTokDownloader {
             .url(url)
             .header("User-Agent", DEFAULT_USER_AGENT)
             .header("Referer", DEFAULT_REFERER);
-    String normalizedCookie = normalizeCookie(cookie);
+    String normalizedCookie = Cookies.normalize(cookie);
     if (!normalizedCookie.isBlank() && isTrustedShareUrl(url)) {
       builder.header("Cookie", normalizedCookie);
     }
@@ -634,7 +689,7 @@ public final class TikTokDownloader {
       return List.of();
     }
     for (JsonNode image : images) {
-      pickLastUrl(image.path("imageURL").path("urlList")).ifPresent(urls::add);
+      JsonUrls.last(image.path("imageURL").path("urlList")).ifPresent(urls::add);
     }
     return List.copyOf(urls);
   }
@@ -646,7 +701,7 @@ public final class TikTokDownloader {
       return List.of();
     }
     for (JsonNode image : images) {
-      pickLastUrl(image.path("imageURL").path("urlList")).ifPresent(urls::add);
+      JsonUrls.last(image.path("imageURL").path("urlList")).ifPresent(urls::add);
     }
     return List.copyOf(urls);
   }
@@ -665,7 +720,7 @@ public final class TikTokDownloader {
     if (bitrateInfo.isArray()) {
       for (JsonNode bitRate : bitrateInfo) {
         JsonNode playAddr = bitRate.path("PlayAddr");
-        Optional<String> url = pickLastUrl(playAddr.path("UrlList"));
+        Optional<String> url = JsonUrls.last(playAddr.path("UrlList"));
         if (url.isEmpty()) {
           continue;
         }
@@ -710,19 +765,6 @@ public final class TikTokDownloader {
       types.add(MediaType.IMAGE);
     }
     return List.copyOf(types);
-  }
-
-  private Optional<String> pickLastUrl(JsonNode urls) {
-    if (!urls.isArray() || urls.isEmpty()) {
-      return Optional.empty();
-    }
-    for (int index = urls.size() - 1; index >= 0; index--) {
-      String value = urls.path(index).asText("").trim();
-      if (!value.isEmpty()) {
-        return Optional.of(value);
-      }
-    }
-    return Optional.empty();
   }
 
   private void appendTextUrl(LinkedHashSet<String> urls, String url) {
@@ -775,10 +817,6 @@ public final class TikTokDownloader {
       }
       target.put(trimmed.substring(0, separator).trim(), trimmed.substring(separator + 1).trim());
     }
-  }
-
-  private String normalizeCookie(String cookie) {
-    return cookie == null ? "" : cookie.trim();
   }
 
   private record ResolvedShareLink(String normalizedCookie, String resolvedUrl) {}

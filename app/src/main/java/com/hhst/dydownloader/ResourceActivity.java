@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
+import com.hhst.dydownloader.manager.DownloadQueue;
 import com.hhst.dydownloader.model.Platform;
 import com.hhst.dydownloader.model.ResourceItem;
 import com.hhst.dydownloader.share.AuthorLinks;
@@ -28,6 +29,7 @@ public class ResourceActivity extends AppCompatActivity {
     super.onCreate(savedInstanceState);
     androidx.activity.EdgeToEdge.enable(this);
     setContentView(R.layout.activity_resource);
+    DownloadQueue.init(this);
 
     String sourceUrl = getIntent().getStringExtra("source_url");
     if (sourceUrl == null) sourceUrl = getString(R.string.resources);

@@ -1,6 +1,7 @@
 <resources>
     <string name="action_filter">筛选</string>
     <string name="action_search">搜索</string>
+    <string name="action_close">关闭</string>
     <string name="action_sort">排序</string>
     <string name="action_delete">删除</string>
     <string name="action_more">更多操作</string>
@@ -15,6 +16,7 @@
     <string name="home_empty_filter_title">没有匹配的作品</string>
     <string name="resource_empty_filter">当前筛选下暂无内容</string>
     <string name="preview_live_badge">实况</string>
+    <string name="preview_image_description">预览图片</string>
     <string name="download_status_failed_short">失败</string>
     <string name="download_status_queued_short">排队中</string>
     <string name="download_failed_reason">下载失败：%1$s</string>
@@ -22,6 +24,9 @@
     <string name="hint_enter_url">输入分享链接或文本</string>
     <string name="clear">清除</string>
     <string name="paste">粘贴</string>
+    <string name="load_more">加载更多</string>
+    <string name="download_channel">下载任务</string>
+    <string name="download_ongoing">正在下载媒体文件…</string>
     <string name="load">加载</string>
     <string name="select_all">全选</string>
     <string name="unselect_all">取消全选</string>
@@ -57,7 +62,9 @@
     <string name="resource_login_required_hint">浏览作者主页需要先登录%1$s账号，请前往 Cookies 完成登录后重试。</string>
     <string name="resource_open_cookies">前往 Cookies</string>
     <string name="resource_no_works_found">未找到作品</string>
-    <string name="resource_partial_load_warning">部分作品加载中断，列表可能不完整</string>
+    <string name="resource_partial_load_warning">本页加载失败，点此重试</string>
+    <string name="resource_page_rate_limit">请求过于频繁，请稍后重试</string>
+    <string name="resource_check_login">检查抖音登录状态</string>
     <string name="resource_filter_all">全部</string>
     <string name="resource_filter_images">图片</string>
     <string name="resource_filter_videos">视频</string>
@@ -88,6 +95,11 @@
     <string name="resource_download_again_title">再次下载？</string>
     <string name="resource_download_again_confirm">再次下载</string>
     <string name="settings_status_set">已设置</string>
+    <string name="settings_status_checking">检查中…</string>
+    <string name="settings_status_logged_in">已登录</string>
+    <string name="settings_status_login_required">请登录</string>
+    <string name="settings_status_check_login">请检查登录状态</string>
+    <string name="settings_status_unknown">暂时无法确认</string>
     <string name="settings_status_request_only">已设置（未登录）</string>
     <string name="settings_status_unset">未设置</string>
     <string name="clipboard_prompt_dismiss">关闭</string>

@@ -38,7 +38,7 @@ Cookies stay on your device and are only sent to the corresponding platform. Dow
 
 ## Build
 
-Use JDK 21 and Android SDK 36:
+Use JDK 17 and Android SDK 36:
 
 ```sh
 ./gradlew :app:testDebugUnitTest :app:assembleDebug

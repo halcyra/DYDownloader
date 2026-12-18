@@ -9,7 +9,6 @@
     tools:ignore="Overdraw">
 
     <FrameLayout
-        android:id="@+id/previewMediaContainer"
         android:layout_width="0dp"
         android:layout_height="0dp"
         app:layout_constraintBottom_toBottomOf="parent"
@@ -48,7 +47,6 @@
             android:background="@drawable/bg_preview_scrim_bottom" />
 
         <LinearLayout
-            android:id="@+id/previewBottomControls"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
@@ -99,7 +97,6 @@
             </LinearLayout>
 
             <LinearLayout
-                android:id="@+id/previewCenterControls"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
@@ -217,7 +214,7 @@
         android:layout_marginTop="12dp"
         android:layout_marginEnd="12dp"
         android:background="@drawable/bg_preview_overlay"
-        android:contentDescription="@string/dialog_cancel"
+        android:contentDescription="@string/action_close"
         android:elevation="2dp"
         android:padding="9dp"
         android:src="@drawable/ic_close"

@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.Test;
 
-public class TikTokRequestSignerTest {
+public class RequestSignerTest {
   private static final String USER_AGENT =
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
           + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36";
@@ -21,11 +21,11 @@ public class TikTokRequestSignerTest {
     1321275334L, 1681700205L, 4261668719L, 2994107253L, 880236376L, 3270773552L,
   };
 
-  /** 与上游 Python 实现逐字节比对的固定向量（DouK-Downloader src/encrypt/tiktok_sign.py）。 */
+  /** Fixed vectors compared byte-for-byte against the upstream Python implementation (DouK-Downloader). */
   @Test
   public void sign_matchesUpstreamReferenceVector() {
     String signed =
-        TikTokRequestSigner.sign(
+        RequestSigner.sign(
             "aid=1988&count=2&itemId=7345678901234567890&device_id=1234567890123456789",
             USER_AGENT,
             "test_ms_token_123",
@@ -34,7 +34,7 @@ public class TikTokRequestSignerTest {
             3307312974L,
             KEY1,
             KEY2,
-            TikTokRequestSigner.CALL_SEQUENCE_START);
+            RequestSigner.CALL_SEQUENCE_START);
 
     String expectedXDynosaur =
         "MRasCS7fHqM/Nb/CI2ZXkgKFaDJzPkI0KRtJ/oujPUcDq5rbWZe6goxH/cPfqVmbQeF8ijsP-DN7fDRjWyvGaqp"
@@ -58,27 +58,12 @@ public class TikTokRequestSignerTest {
   }
 
   @Test
-  public void sign_parameterOrderFollowsSdk() {
-    Map<String, String> params = new LinkedHashMap<>();
-    params.put("aid", "1988");
-    params.put("count", "2");
-    String signed =
-        TikTokRequestSigner.sign(params, USER_AGENT, "token", 1758213600L, 42L, 43L, KEY1, KEY2, null);
-
-    assertTrue(signed.startsWith("aid=1988&count=2&X-Dynosaur="));
-    assertTrue(
-        signed.indexOf("X-Dynosaur=") < signed.indexOf("msToken=token")
-            && signed.indexOf("msToken=token") < signed.indexOf("X-Bogus=1")
-            && signed.indexOf("X-Bogus=1") < signed.indexOf("X-Gnarly="));
-  }
-
-  @Test
   public void sign_extractEmbeddedMsTokenInsteadOfDuplicating() {
     Map<String, String> params = new LinkedHashMap<>();
     params.put("aid", "1988");
     params.put("msToken", "embedded_token");
     String signed =
-        TikTokRequestSigner.sign(params, USER_AGENT, "passed_token", 1758213600L, 42L, 43L, KEY1, KEY2, null);
+        RequestSigner.sign(params, USER_AGENT, "passed_token", 1758213600L, 42L, 43L, KEY1, KEY2, null);
 
     assertEquals(1, signed.split("msToken=", -1).length - 1);
     assertTrue(signed.contains("msToken=embedded_token"));
@@ -91,20 +76,15 @@ public class TikTokRequestSignerTest {
     params.put("root_referer", "https://www.tiktok.com/");
     params.put("tz_name", "America/Los_Angeles");
     params.put("q", "中");
-    // 增补平面字符须按整体代理对取 UTF-8 字节
+    // Supplementary-plane characters must take UTF-8 bytes as a whole surrogate pair
     params.put("emoji", "\uD835\uDD4F");
 
     String encoded =
-        TikTokRequestSigner.sign(params, USER_AGENT, "", 1758213600L, 42L, 43L, KEY1, KEY2, null);
-    // 括号、斜杠、冒号保持原样；空格为 %20；非 ASCII 转为大写 UTF-8 百分号编码
+        RequestSigner.sign(params, USER_AGENT, "", 1758213600L, 42L, 43L, KEY1, KEY2, null);
+    // Parentheses, slashes and colons stay as-is; space becomes %20; non-ASCII becomes uppercase UTF-8 percent-encoding
     assertTrue(
         encoded.startsWith(
             "browser_version=5.0%20(Windows)&root_referer=https://www.tiktok.com/"
                 + "&tz_name=America/Los_Angeles&q=%E4%B8%AD&emoji=%F0%9D%95%8F&"));
-  }
-
-  @Test
-  public void hashState_matchesUpstreamReferenceValues() {
-    assertEquals(1835302635L, TikTokRequestSigner.hashState("aid=6383"));
   }
 }

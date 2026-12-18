@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * WebSign implementation based on DouK-Downloader's secsdk runtime_bundler_34.js.
+ * WebSign implementation ported from DouK-Downloader.
  *
  * <p>The signature covers the normalized query, including a_bogus, uifid and timestamp.
  */
@@ -19,7 +19,7 @@ public final class WebSignGenerator {
 
   private static final String SALT = "A96D855A08C0A9707F8BEF0D9A527E4E";
 
-  // Python quote 的 safe='*-._'：WebSign 原生百分号编码的额外安全字符
+  // Python quote's safe='*-._': extra safe characters for WebSign native percent-encoding
   private static final String NATIVE_SAFE = "*-._";
 
   private WebSignGenerator() {}

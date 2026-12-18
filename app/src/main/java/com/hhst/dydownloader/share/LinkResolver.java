@@ -9,11 +9,11 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
-public final class ShareLinkResolver {
+public final class LinkResolver {
   private static final List<String> DOUYIN_HOST_SUFFIXES = List.of("douyin.com", "iesdouyin.com");
   private static final List<String> TIKTOK_HOST_SUFFIXES = List.of("tiktok.com");
 
-  private ShareLinkResolver() {}
+  private LinkResolver() {}
 
   public static Result resolve(String text) {
     Optional<String> firstUrl = ShareUrls.firstUrl(text);

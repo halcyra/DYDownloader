@@ -27,15 +27,15 @@ import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 import com.hhst.dydownloader.adapter.CardAdapter;
-import com.hhst.dydownloader.db.AppDatabase;
+import com.hhst.dydownloader.db.App;
 import com.hhst.dydownloader.db.ResourceDao;
 import com.hhst.dydownloader.db.ResourceEntity;
-import com.hhst.dydownloader.home.HomeCard;
-import com.hhst.dydownloader.home.HomeCardList;
+import com.hhst.dydownloader.home.Card;
+import com.hhst.dydownloader.home.CardList;
 import com.hhst.dydownloader.manager.DownloadPermission;
 import com.hhst.dydownloader.manager.DownloadQueue;
 import com.hhst.dydownloader.manager.DownloadTask;
-import com.hhst.dydownloader.manager.SourceKeyUtils;
+import com.hhst.dydownloader.manager.SourceKey;
 import com.hhst.dydownloader.model.CardType;
 import com.hhst.dydownloader.model.Platform;
 import com.hhst.dydownloader.model.ResourceItem;
@@ -52,14 +52,14 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 public class HomeFragment extends Fragment
-    implements CardAdapter.OnCardClickListener, DownloadQueue.Listener {
+    implements CardAdapter.Listener, DownloadQueue.Listener {
   private static final String STATE_SEARCH_TEXT = "state_search_text";
   private static final String STATE_SEARCH_MODE = "state_search_mode";
   private final Handler mainHandler = new Handler(Looper.getMainLooper());
   private final DownloadPermission downloadPermission = new DownloadPermission(this);
   private final AtomicBoolean destroyed = new AtomicBoolean(false);
   private final List<ResourceItem> fullList = new ArrayList<>();
-  private final Map<String, HomeCard> queueCards = new HashMap<>();
+  private final Map<String, Card> queueCards = new HashMap<>();
   private CardAdapter adapter;
   private MaterialToolbar toolbar;
   private View searchContainer;
@@ -72,7 +72,7 @@ public class HomeFragment extends Fragment
   private CardType filterType = null;
   private int sortType = 0;
   private boolean searchMode;
-  private AppDatabase database;
+  private App database;
   private ResourceDao resourceDao;
   private ExecutorService dbExecutor;
   private int dataLoadGeneration = 0;
@@ -137,7 +137,7 @@ public class HomeFragment extends Fragment
   public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
     super.onViewCreated(view, savedInstanceState);
 
-    database = AppDatabase.getDatabase(requireContext());
+    database = App.getDatabase(requireContext());
     resourceDao = database.resourceDao();
     sortType = AppPrefs.getHomeSort(requireContext());
     filterType = AppPrefs.getHomeFilter(requireContext());
@@ -219,19 +219,19 @@ public class HomeFragment extends Fragment
 
   @Override
   public void onQueueChanged(List<DownloadTask> tasks) {
-    Map<String, HomeCard> nextQueueCards = new HashMap<>();
+    Map<String, Card> nextQueueCards = new HashMap<>();
     boolean completedNow = false;
     for (DownloadTask task : tasks) {
       if (task.getStatus() == DownloadTask.Status.COMPLETED) {
-        HomeCard previous = queueCards.get(task.getResourceKey());
+        Card previous = queueCards.get(task.getResourceKey());
         if (previous != null) {
           // Keep the card visible until the saved resource has been loaded from the database.
-          nextQueueCards.put(task.getResourceKey(), HomeCard.fromTask(task));
-          completedNow |= previous.state() != HomeCard.State.DONE;
+          nextQueueCards.put(task.getResourceKey(), Card.fromTask(task));
+          completedNow |= previous.state() != Card.State.DONE;
         }
         continue;
       }
-      HomeCard card = HomeCard.fromTask(task);
+      Card card = Card.fromTask(task);
       nextQueueCards.put(card.key(), card);
     }
     queueCards.clear();
@@ -268,7 +268,7 @@ public class HomeFragment extends Fragment
                 fullList.clear();
                 fullList.addAll(items);
                 // The database copy now replaces any temporary completed queue cards.
-                queueCards.values().removeIf(card -> card.state() == HomeCard.State.DONE);
+                queueCards.values().removeIf(card -> card.state() == Card.State.DONE);
                 updateDisplayList();
                 if (refreshOnly && adapter != null && adapter.isSelectionMode()) {
                   exitSelectionMode();
@@ -283,12 +283,12 @@ public class HomeFragment extends Fragment
       if (task.getStatus() != DownloadTask.Status.COMPLETED) continue;
       ResourceItem item = task.getResourceItem();
       if (item == null || item.authorNickname().isBlank()) continue;
-      String baseKey = SourceKeyUtils.baseOf(task.getResourceKey());
+      String baseKey = SourceKey.baseOf(task.getResourceKey());
       if (!baseKey.isBlank()) authorsByResource.putIfAbsent(baseKey, item.authorNickname());
     }
     for (ResourceEntity root : roots) {
-      if (root == null || (root.authorNickname != null && !root.authorNickname.isBlank())) continue;
-      String rawBase = SourceKeyUtils.rawSourceKey(SourceKeyUtils.baseOf(root.sourceKey));
+      if (root.authorNickname != null && !root.authorNickname.isBlank()) continue;
+      String rawBase = SourceKey.rawSourceKey(SourceKey.baseOf(root.sourceKey));
       if (rawBase.isBlank()) continue;
       String author = authorsByResource.get(root.platform.name() + ":" + rawBase);
       if (author == null || author.isBlank()) continue;
@@ -428,7 +428,7 @@ public class HomeFragment extends Fragment
     confirmDeleteCards(selected, true);
   }
 
-  private void confirmDeleteCards(List<HomeCard> selected, boolean batch) {
+  private void confirmDeleteCards(List<Card> selected, boolean batch) {
     ExecutorService exec = dbExecutor;
     if (exec == null) {
       return;
@@ -462,15 +462,15 @@ public class HomeFragment extends Fragment
   }
 
   private void deleteItemsAsync(
-      List<HomeCard> cards, boolean deleteLocalFiles, boolean exitSelection) {
+      List<Card> cards, boolean deleteLocalFiles, boolean exitSelection) {
     ExecutorService exec = dbExecutor;
     if (exec == null) {
       return;
     }
-    List<HomeCard> snapshot = new ArrayList<>(cards);
+    List<Card> snapshot = new ArrayList<>(cards);
     exec.execute(
         () -> {
-          for (HomeCard card : snapshot) {
+          for (Card card : snapshot) {
             ResourceActions.deleteResourceItem(resourceDao, card.item(), deleteLocalFiles);
           }
           mainHandler.post(
@@ -487,20 +487,17 @@ public class HomeFragment extends Fragment
   }
 
   @Override
-  public void onCardRetryClick(HomeCard card) {
+  public void onCardRetryClick(Card card) {
     downloadPermission.runWhenGranted(() -> DownloadQueue.retryTaskFor(card.item()));
   }
 
   @Override
-  public void onCardDeleteClick(HomeCard card) {
+  public void onCardDeleteClick(Card card) {
     confirmDeleteCards(List.of(card), false);
   }
 
   private void updateDisplayList() {
-    String activeQuery =
-        searchMode
-            ? getCurrentSearchQuery()
-            : (searchText == null ? "" : searchText.trim());
+    String activeQuery = searchMode ? getCurrentSearchQuery() : searchText.trim();
     Comparator<ResourceItem> comparator =
         switch (sortType) {
           case 1 -> Comparator.comparing(ResourceItem::createTime);
@@ -509,8 +506,8 @@ public class HomeFragment extends Fragment
           default -> Comparator.comparing(ResourceItem::createTime).reversed();
         };
 
-    List<HomeCard> display =
-        HomeCardList.build(fullList, queueCards.values(), activeQuery, filterType, comparator);
+    List<Card> display =
+        CardList.build(fullList, queueCards.values(), activeQuery, filterType, comparator);
     if (adapter != null) {
       adapter.submitList(display);
     }
@@ -590,8 +587,8 @@ public class HomeFragment extends Fragment
   }
 
   private String getCurrentSearchQuery() {
-    if (searchInput == null || searchInput.getText() == null) {
-      return searchText == null ? "" : searchText.trim();
+    if (searchInput == null) {
+      return searchText.trim();
     }
     return searchInput.getText().toString().trim();
   }
@@ -619,13 +616,13 @@ public class HomeFragment extends Fragment
   }
 
   @Override
-  public void onCardClick(HomeCard card) {
+  public void onCardClick(Card card) {
     if (searchMode) {
       exitSearchMode();
     }
-    if (card.state() == HomeCard.State.FAILED
-        || card.state() == HomeCard.State.QUEUED
-        || card.state() == HomeCard.State.DOWNLOADING) {
+    if (card.state() == Card.State.FAILED
+        || card.state() == Card.State.QUEUED
+        || card.state() == Card.State.DOWNLOADING) {
       return;
     }
     if (queueCards.containsKey(card.key())) {
@@ -677,7 +674,7 @@ public class HomeFragment extends Fragment
   }
 
   @Override
-  public void onCardMoreClick(HomeCard card, View anchorView) {
+  public void onCardMoreClick(Card card, View anchorView) {
     ExecutorService exec = dbExecutor;
     if (exec == null) {
       return;
@@ -693,7 +690,7 @@ public class HomeFragment extends Fragment
                 }
                 PopupMenu popupMenu = new PopupMenu(requireContext(), anchorView);
                 popupMenu.inflate(R.menu.item_more_actions);
-                if (card.state() != HomeCard.State.DONE) {
+                if (card.state() != Card.State.DONE) {
                   popupMenu.getMenu().findItem(R.id.action_open_with).setEnabled(false);
                   popupMenu.getMenu().findItem(R.id.action_share).setEnabled(false);
                 } else {
@@ -740,11 +737,11 @@ public class HomeFragment extends Fragment
   }
 
   private String resolveAuthorDisplayName(ResourceItem item) {
-    if (item != null && item.authorNickname() != null && !item.authorNickname().isBlank()) {
+    if (item.authorNickname() != null && !item.authorNickname().isBlank()) {
       return item.authorNickname().trim();
     }
     return getString(
-        item != null && item.platform() == Platform.TIKTOK
+        item.platform() == Platform.TIKTOK
             ? R.string.cookies_platform_tiktok
             : R.string.cookies_platform_douyin);
   }

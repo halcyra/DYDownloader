@@ -15,11 +15,11 @@ import okhttp3.ResponseBody;
 import org.junit.Before;
 import org.junit.Test;
 
-public class DouyinMobileClientTest {
+public class MobileClientTest {
 
   @Before
   public void setUp() {
-    DouyinMobileClient.resetDeviceCache();
+    MobileClient.resetDeviceCache();
   }
 
   @Test

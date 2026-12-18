@@ -1,6 +1,6 @@
 package com.hhst.dydownloader.util;
 
-/** Base64 with a caller-supplied alphabet, also available on Android 7. */
+/** Base64 with a caller-supplied alphabet; android.util.Base64 cannot customize its alphabet. */
 public final class CustomBase64 {
   private CustomBase64() {}
 

@@ -43,8 +43,8 @@ public class ResourceActionsTest {
     dao.put(entity(11L, 1L, "aweme123#photo:1", true, existingChildFile.toString(), CardType.PHOTO));
     dao.put(entity(12L, 1L, "aweme123#live:1", true, missingChildFile.toString(), CardType.VIDEO));
 
-    assertTrue(ResourceActions.hasCompleteLocalMedia(dao, firstChild));
-    assertFalse(ResourceActions.hasCompleteLocalMedia(dao, rootItem));
+    assertTrue(ResourceActions.findDownloadedKeys(dao, List.of(firstChild)).contains(firstChild.key()));
+    assertFalse(ResourceActions.findDownloadedKeys(dao, List.of(rootItem)).contains(rootItem.key()));
   }
 
   @Test
@@ -113,7 +113,7 @@ public class ResourceActionsTest {
 
     ResourceActions.LocalMedia media = ResourceActions.resolveLocalMedia(dao, item);
 
-    assertTrue(ResourceActions.hasCompleteLocalMedia(dao, item));
+    assertTrue(ResourceActions.findDownloadedKeys(dao, List.of(item)).contains(item.key()));
     assertEquals(java.util.Set.of(item.key()), ResourceActions.findDownloadedKeys(dao, List.of(item)));
     assertEquals(List.of(videoFile.toString()), media.references());
   }

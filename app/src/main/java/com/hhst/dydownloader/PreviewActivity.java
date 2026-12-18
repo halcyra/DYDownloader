@@ -30,12 +30,12 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
 import com.google.android.material.color.MaterialColors;
-import com.hhst.dydownloader.manager.SourceKeyUtils;
+import com.hhst.dydownloader.manager.SourceKey;
 import com.hhst.dydownloader.model.CardType;
 import com.hhst.dydownloader.model.ResourceItem;
-import com.hhst.dydownloader.util.MediaSourceUtils;
+import com.hhst.dydownloader.util.MediaSource;
 import com.hhst.dydownloader.util.MotionPhotoWriter;
-import com.hhst.dydownloader.util.StorageReferenceUtils;
+import com.hhst.dydownloader.util.StorageReference;
 import com.hhst.dydownloader.widget.AspectRatioVideoView;
 import com.squareup.picasso.Picasso;
 import com.squareup.picasso.RequestCreator;
@@ -80,12 +80,12 @@ public class PreviewActivity extends AppCompatActivity {
     if (source.isBlank()) {
       return false;
     }
-    boolean isLiveItem = SourceKeyUtils.liveIndex(item.sourceKey()) >= 0;
+    boolean isLiveItem = SourceKey.liveIndex(item.sourceKey()) >= 0;
     boolean previewAsVideo =
         item.type() == CardType.VIDEO
             || (!isLiveItem
                 && item.type() != CardType.PHOTO
-                && MediaSourceUtils.isLikelyVideoSource(source));
+                && MediaSource.isLikelyVideoSource(source));
     String type = previewAsVideo ? "video" : "image";
     Intent intent =
         new Intent(context, PreviewActivity.class)
@@ -128,13 +128,13 @@ public class PreviewActivity extends AppCompatActivity {
     if (item.downloadPath() != null && !item.downloadPath().isBlank()) {
       return item.downloadPath();
     }
-    if (SourceKeyUtils.liveIndex(item.sourceKey()) >= 0
+    if (SourceKey.liveIndex(item.sourceKey()) >= 0
         && item.thumbnailUrl() != null
         && !item.thumbnailUrl().isBlank()) {
       return item.thumbnailUrl();
     }
     String source = resolvePreviewSource(item);
-    if (!MediaSourceUtils.isLikelyVideoSource(source)) {
+    if (!MediaSource.isLikelyVideoSource(source)) {
       return source;
     }
     return item.thumbnailUrl() != null ? item.thumbnailUrl() : "";
@@ -147,7 +147,7 @@ public class PreviewActivity extends AppCompatActivity {
     if (item.downloadPath() != null && !item.downloadPath().isBlank()) {
       return item.downloadPath();
     }
-    if (SourceKeyUtils.liveIndex(item.sourceKey()) >= 0
+    if (SourceKey.liveIndex(item.sourceKey()) >= 0
         && item.downloadUrls() != null
         && !item.downloadUrls().isEmpty()) {
       String candidate = item.downloadUrls().get(0);
@@ -274,7 +274,7 @@ public class PreviewActivity extends AppCompatActivity {
         View.OnClickListener togglePlayback =
             v -> {
               if (videoView.isPlaying()) {
-                lastPlaybackPosition = Math.max(0, videoView.getCurrentPosition());
+                lastPlaybackPosition = videoView.getCurrentPosition();
                 resumePlaybackOnResume = false;
                 videoView.pause();
               } else {
@@ -332,7 +332,7 @@ public class PreviewActivity extends AppCompatActivity {
                 if (!fromUser || videoDuration <= 0) {
                   return;
                 }
-                int position = Math.max(0, Math.min(videoDuration, progress));
+                int position = Math.min(videoDuration, progress);
                 videoView.seekTo(position);
                 currentTimeView.setText(formatTime(position));
               }
@@ -351,7 +351,7 @@ public class PreviewActivity extends AppCompatActivity {
                 if (videoDuration <= 0) {
                   return;
                 }
-                int position = Math.max(0, Math.min(videoDuration, seekBar.getProgress()));
+                int position = Math.min(videoDuration, seekBar.getProgress());
                 videoView.seekTo(position);
                 currentTimeView.setText(formatTime(position));
                 isScrubbing = false;
@@ -454,7 +454,7 @@ public class PreviewActivity extends AppCompatActivity {
     RequestCreator request;
     if (looksLikeRemote(itemSource)) {
       request = Picasso.get().load(itemSource);
-    } else if (StorageReferenceUtils.isContentReference(itemSource)) {
+    } else if (StorageReference.isContentReference(itemSource)) {
       request = Picasso.get().load(Uri.parse(itemSource));
     } else {
       request = Picasso.get().load(new File(itemSource));
@@ -533,7 +533,7 @@ public class PreviewActivity extends AppCompatActivity {
     if (reference == null || reference.isBlank() || looksLikeRemote(reference)) {
       return null;
     }
-    if (StorageReferenceUtils.isContentReference(reference)) {
+    if (StorageReference.isContentReference(reference)) {
       try (ParcelFileDescriptor pfd =
           getContentResolver().openFileDescriptor(Uri.parse(reference), "r")) {
         if (pfd == null) {
@@ -637,7 +637,7 @@ public class PreviewActivity extends AppCompatActivity {
       player.setLooping(true);
       if (isRemote) {
         player.setDataSource(this, Uri.parse(sourceRef));
-      } else if (StorageReferenceUtils.isContentReference(sourceRef)) {
+      } else if (StorageReference.isContentReference(sourceRef)) {
         try (ParcelFileDescriptor pfd =
             getContentResolver().openFileDescriptor(Uri.parse(sourceRef), "r")) {
           if (pfd == null) {
@@ -714,11 +714,8 @@ public class PreviewActivity extends AppCompatActivity {
 
   private void releaseMotionPlayer() {
     if (motionPlayer != null) {
-      try {
-        motionPlayer.reset();
-        motionPlayer.release();
-      } catch (Exception ignored) {
-      }
+      motionPlayer.reset();
+      motionPlayer.release();
       motionPlayer = null;
     }
     if (motionSurface != null) {
@@ -892,7 +889,7 @@ public class PreviewActivity extends AppCompatActivity {
     if (looksLikeRemote(source)) {
       return Uri.parse(source);
     }
-    return StorageReferenceUtils.parseReference(source);
+    return StorageReference.parseReference(source);
   }
 
   private boolean looksLikeRemote(String source) {
@@ -918,7 +915,7 @@ public class PreviewActivity extends AppCompatActivity {
       return;
     }
     resumePlaybackOnResume = videoView.isPlaying();
-    lastPlaybackPosition = Math.max(0, videoView.getCurrentPosition());
+    lastPlaybackPosition = videoView.getCurrentPosition();
     if (videoView.isPlaying()) {
       videoView.pause();
     }
@@ -958,12 +955,12 @@ public class PreviewActivity extends AppCompatActivity {
       return;
     }
     progressBar.setMax(Math.max(videoDuration, 1));
-    progressBar.setProgress(Math.max(0, Math.min(videoDuration, position)));
-    progressBar.setSecondaryProgress(Math.max(0, Math.min(videoDuration, bufferedPosition)));
+    progressBar.setProgress(Math.min(videoDuration, position));
+    progressBar.setSecondaryProgress(Math.min(videoDuration, bufferedPosition));
   }
 
   private String formatTime(int millis) {
-    int totalSeconds = Math.max(0, millis / 1000);
+    int totalSeconds = millis / 1000;
     int minutes = totalSeconds / 60;
     int seconds = totalSeconds % 60;
     return String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds);

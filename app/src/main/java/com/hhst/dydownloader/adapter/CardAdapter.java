@@ -12,7 +12,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.card.MaterialCardView;
 import com.hhst.dydownloader.R;
 import com.hhst.dydownloader.home.CardProgressDrawable;
-import com.hhst.dydownloader.home.HomeCard;
+import com.hhst.dydownloader.home.Card;
 import com.squareup.picasso.Picasso;
 import com.squareup.picasso.Transformation;
 import java.text.SimpleDateFormat;
@@ -23,26 +23,26 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-public class CardAdapter extends RecyclerView.Adapter<CardAdapter.CardViewHolder> {
+public class CardAdapter extends RecyclerView.Adapter<CardAdapter.ViewHolder> {
 
-  private final List<HomeCard> cardList = new ArrayList<>();
-  private final OnCardClickListener listener;
+  private final List<Card> cardList = new ArrayList<>();
+  private final Listener listener;
   private final SimpleDateFormat formatter =
       new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault());
   private final Set<String> selectedKeys = new HashSet<>();
   private boolean selectionMode = false;
   private int progressColor;
 
-  public CardAdapter(OnCardClickListener listener) {
+  public CardAdapter(Listener listener) {
     this.listener = listener;
   }
 
-  /** 进度描边用色，需在首次 bind 前设置。 */
+  /** Color for the progress stroke; must be set before the first bind. */
   public void setProgressColor(int color) {
     this.progressColor = color;
   }
 
-  public void submitList(List<HomeCard> newList) {
+  public void submitList(List<Card> newList) {
     var diffResult =
         DiffUtil.calculateDiff(
             new DiffUtil.Callback() {
@@ -69,7 +69,7 @@ public class CardAdapter extends RecyclerView.Adapter<CardAdapter.CardViewHolder
     cardList.clear();
     cardList.addAll(newList);
     Set<String> visibleKeys = new HashSet<>();
-    for (HomeCard card : cardList) visibleKeys.add(card.key());
+    for (Card card : cardList) visibleKeys.add(card.key());
     boolean selectionChanged = selectedKeys.retainAll(visibleKeys);
     diffResult.dispatchUpdatesTo(this);
     if (selectionChanged && listener != null) listener.onSelectionChanged(selectedKeys.size());
@@ -77,14 +77,14 @@ public class CardAdapter extends RecyclerView.Adapter<CardAdapter.CardViewHolder
 
   @NonNull
   @Override
-  public CardViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-    return new CardViewHolder(
+  public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+    return new ViewHolder(
         LayoutInflater.from(parent.getContext()).inflate(R.layout.item_card, parent, false));
   }
 
   @Override
-  public void onBindViewHolder(@NonNull CardViewHolder holder, int position) {
-    HomeCard card = cardList.get(position);
+  public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
+    Card card = cardList.get(position);
     var item = card.item();
 
     bindImage(holder, card);
@@ -122,8 +122,8 @@ public class CardAdapter extends RecyclerView.Adapter<CardAdapter.CardViewHolder
         });
   }
 
-  private void bindImage(CardViewHolder holder, HomeCard card) {
-    boolean blur = card.state() == HomeCard.State.DOWNLOADING || card.state() == HomeCard.State.QUEUED;
+  private void bindImage(ViewHolder holder, Card card) {
+    boolean blur = card.state() == Card.State.DOWNLOADING || card.state() == Card.State.QUEUED;
     if (card.item().thumbnailUrl() != null && !card.item().thumbnailUrl().isEmpty()) {
       var request =
           Picasso.get()
@@ -142,7 +142,7 @@ public class CardAdapter extends RecyclerView.Adapter<CardAdapter.CardViewHolder
     }
   }
 
-  private void bindProgress(CardViewHolder holder, HomeCard card) {
+  private void bindProgress(ViewHolder holder, Card card) {
     var context = holder.itemView.getContext();
     Drawable background = holder.cardProgressOutline.getBackground();
     CardProgressDrawable progress;
@@ -194,14 +194,14 @@ public class CardAdapter extends RecyclerView.Adapter<CardAdapter.CardViewHolder
     }
   }
 
-  private void showPercent(CardViewHolder holder, String text) {
+  private void showPercent(ViewHolder holder, String text) {
     holder.cardFailReason.setVisibility(View.GONE);
     holder.cardProgressPercent.setText(text);
     holder.cardProgressPercent.setVisibility(View.VISIBLE);
   }
 
-  private void bindActions(CardViewHolder holder, HomeCard card) {
-    boolean failed = card.state() == HomeCard.State.FAILED;
+  private void bindActions(ViewHolder holder, Card card) {
+    boolean failed = card.state() == Card.State.FAILED;
     holder.cardFailActions.setVisibility(failed && !selectionMode ? View.VISIBLE : View.GONE);
     holder.cardRetry.setOnClickListener(
         v -> {
@@ -225,15 +225,15 @@ public class CardAdapter extends RecyclerView.Adapter<CardAdapter.CardViewHolder
     }
   }
 
-  private void toggleSelection(HomeCard card, int position) {
+  private void toggleSelection(Card card, int position) {
     if (!selectedKeys.remove(card.key())) selectedKeys.add(card.key());
     notifyItemChanged(position);
     if (listener != null) listener.onSelectionChanged(selectedKeys.size());
   }
 
-  public List<HomeCard> getSelectedCards() {
-    List<HomeCard> selected = new ArrayList<>();
-    for (HomeCard card : cardList) {
+  public List<Card> getSelectedCards() {
+    List<Card> selected = new ArrayList<>();
+    for (Card card : cardList) {
       if (selectedKeys.contains(card.key())) {
         selected.add(card);
       }
@@ -250,19 +250,19 @@ public class CardAdapter extends RecyclerView.Adapter<CardAdapter.CardViewHolder
     return Math.round(dp * context.getResources().getDisplayMetrics().density);
   }
 
-  public interface OnCardClickListener {
-    void onCardClick(HomeCard card);
+  public interface Listener {
+    void onCardClick(Card card);
 
-    default void onCardMoreClick(HomeCard card, View anchorView) {}
+    default void onCardMoreClick(Card card, View anchorView) {}
 
-    default void onCardRetryClick(HomeCard card) {}
+    default void onCardRetryClick(Card card) {}
 
-    default void onCardDeleteClick(HomeCard card) {}
+    default void onCardDeleteClick(Card card) {}
 
     default void onSelectionChanged(int count) {}
   }
 
-  /** 在缩小的封面上做盒式模糊，限制逐像素处理的开销。 */
+  /** Box blur on a downscaled cover to cap the per-pixel cost. */
   static class BlurTransformation implements Transformation {
 
     @Override
@@ -332,7 +332,7 @@ public class CardAdapter extends RecyclerView.Adapter<CardAdapter.CardViewHolder
     }
   }
 
-  static class CardViewHolder extends RecyclerView.ViewHolder {
+  static class ViewHolder extends RecyclerView.ViewHolder {
     final MaterialCardView cardView;
     final View cardProgressOutline;
     final ImageView cardImage, cardTypeIcon;
@@ -340,7 +340,7 @@ public class CardAdapter extends RecyclerView.Adapter<CardAdapter.CardViewHolder
     final TextView cardText, cardAuthor, cardTime, cardCountBadge, cardProgressPercent,
         cardFailReason;
 
-    CardViewHolder(@NonNull View itemView) {
+    ViewHolder(@NonNull View itemView) {
       super(itemView);
       cardView = itemView.findViewById(R.id.materialCardView);
       cardProgressOutline = itemView.findViewById(R.id.cardProgressOutline);

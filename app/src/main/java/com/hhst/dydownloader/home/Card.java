@@ -3,8 +3,8 @@ package com.hhst.dydownloader.home;
 import com.hhst.dydownloader.manager.DownloadTask;
 import com.hhst.dydownloader.model.ResourceItem;
 
-/** 资料库条目或下载任务的首页展示状态。 */
-public record HomeCard(ResourceItem item, State state, int progress, String error, long queuedAt) {
+/** Home-screen display state for a library item or a download task. */
+public record Card(ResourceItem item, State state, int progress, String error, long queuedAt) {
 
   public enum State {
     DONE,
@@ -13,11 +13,11 @@ public record HomeCard(ResourceItem item, State state, int progress, String erro
     FAILED
   }
 
-  public static HomeCard done(ResourceItem item) {
-    return new HomeCard(item, State.DONE, 100, "", 0L);
+  public static Card done(ResourceItem item) {
+    return new Card(item, State.DONE, 100, "", 0L);
   }
 
-  public static HomeCard fromTask(DownloadTask task) {
+  public static Card fromTask(DownloadTask task) {
     State state =
         switch (task.getStatus()) {
           case QUEUED -> State.QUEUED;
@@ -26,7 +26,7 @@ public record HomeCard(ResourceItem item, State state, int progress, String erro
           case FAILED -> State.FAILED;
         };
     int progress = state == State.DONE ? 100 : Math.max(0, Math.min(99, task.getProgress()));
-    return new HomeCard(
+    return new Card(
         task.getResourceItem(),
         state,
         progress,

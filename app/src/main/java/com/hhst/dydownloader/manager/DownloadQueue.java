@@ -3,7 +3,7 @@ package com.hhst.dydownloader.manager;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
-import com.hhst.dydownloader.db.AppDatabase;
+import com.hhst.dydownloader.db.App;
 import com.hhst.dydownloader.db.DownloadTaskDao;
 import com.hhst.dydownloader.db.DownloadTaskEntity;
 import com.hhst.dydownloader.model.ResourceItem;
@@ -42,18 +42,25 @@ public final class DownloadQueue {
   private DownloadQueue() {}
 
   public static synchronized void init(Context context) {
-    listenerExecutor = createMainThreadExecutor();
-    AppDatabase database = AppDatabase.getDatabase(context.getApplicationContext());
-    downloadTaskDao = database.downloadTaskDao();
-    DownloadManager.init(context);
-    if (initialized) {
-      return;
+    if (initialized) return;
+    ensureInitialized(context);
+    if (peekNextQueuedTask() != null) {
+      Download.getInstance().onQueueUpdated();
     }
+  }
+
+  static synchronized void ensureInitialized(Context context) {
+    if (initialized) return;
+    listenerExecutor = createMainThreadExecutor();
+    App database = App.getDatabase(context.getApplicationContext());
+    downloadTaskDao = database.downloadTaskDao();
+    Download.init(context);
     initialized = true;
     runRestoreTaskBlocking(DownloadQueue::restorePersistedTasks);
-    if (peekNextQueuedTask() != null) {
-      DownloadManager.getInstance().onQueueUpdated();
-    }
+  }
+
+  static void afterPendingWrites(Runnable action) {
+    DB_EXECUTOR.execute(action);
   }
 
   public static synchronized List<DownloadTask> getTasks() {
@@ -103,7 +110,7 @@ public final class DownloadQueue {
     }
     if (added > 0) {
       notifyListeners();
-      DownloadManager.getInstance().onQueueUpdated();
+      Download.getInstance().onQueueUpdated();
     }
     return added;
   }
@@ -161,7 +168,7 @@ public final class DownloadQueue {
         existing.setError(null);
         persistTaskAsync(existing);
         notifyListeners();
-        DownloadManager.getInstance().onQueueUpdated();
+        Download.getInstance().onQueueUpdated();
         return;
       }
     }
@@ -249,6 +256,7 @@ public final class DownloadQueue {
   }
 
   private static void notifyListeners() {
+    if (LISTENERS.isEmpty()) return;
     List<DownloadTask> snapshot = copyTasks(TASKS);
     List<Listener> listeners = new ArrayList<>(LISTENERS);
     for (Listener listener : listeners) {
@@ -359,9 +367,6 @@ public final class DownloadQueue {
 
   private static DownloadTask restoreTaskSafely(
       DownloadTaskEntity entity, List<String> invalidTaskKeys) {
-    if (entity == null) {
-      return null;
-    }
     try {
       DownloadTask task = entity.toTask();
       return resetInterruptedTask(task);
@@ -396,12 +401,12 @@ public final class DownloadQueue {
   }
 
   static boolean matchesAnyResourceKey(String taskResourceKey, Set<String> normalizedTargets) {
-    String normalizedTaskKey = SourceKeyUtils.normalize(taskResourceKey);
+    String normalizedTaskKey = SourceKey.normalize(taskResourceKey);
     if (normalizedTaskKey.isEmpty() || normalizedTargets == null || normalizedTargets.isEmpty()) {
       return false;
     }
     for (String targetKey : normalizedTargets) {
-      if (SourceKeyUtils.isSameResource(normalizedTaskKey, targetKey)) {
+      if (SourceKey.isSameResource(normalizedTaskKey, targetKey)) {
         return true;
       }
     }
@@ -409,7 +414,7 @@ public final class DownloadQueue {
   }
 
   static boolean matchesAnyExactResourceKey(String taskResourceKey, Set<String> normalizedTargets) {
-    String normalizedTaskKey = SourceKeyUtils.normalize(taskResourceKey);
+    String normalizedTaskKey = SourceKey.normalize(taskResourceKey);
     if (normalizedTaskKey.isEmpty() || normalizedTargets == null || normalizedTargets.isEmpty()) {
       return false;
     }
@@ -427,7 +432,7 @@ public final class DownloadQueue {
   private static Set<String> normalizeExactTaskKeys(Set<String> resourceKeys) {
     Set<String> normalizedKeys = new HashSet<>();
     for (String key : resourceKeys) {
-      String normalized = SourceKeyUtils.normalize(key);
+      String normalized = SourceKey.normalize(key);
       if (!normalized.isEmpty()) {
         normalizedKeys.add(normalized);
       }
@@ -436,10 +441,10 @@ public final class DownloadQueue {
   }
 
   private static void addTaskKey(Set<String> targetKeys, String key) {
-    String normalized = SourceKeyUtils.normalize(key);
+    String normalized = SourceKey.normalize(key);
     if (!normalized.isEmpty()) {
       targetKeys.add(normalized);
-      String base = SourceKeyUtils.baseOf(normalized);
+      String base = SourceKey.baseOf(normalized);
       if (!base.isEmpty()) {
         targetKeys.add(base);
       }

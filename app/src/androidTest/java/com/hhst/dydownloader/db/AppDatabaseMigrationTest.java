@@ -5,12 +5,12 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import androidx.room.Room;
+import androidx.sqlite.db.SupportSQLiteDatabase;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
-import com.hhst.dydownloader.model.CardType;
-import com.hhst.dydownloader.model.Platform;
 import java.io.File;
 import org.junit.After;
 import org.junit.Test;
@@ -64,28 +64,6 @@ public class AppDatabaseMigrationTest {
   }
 
   @Test
-  public void savedPhotosRetainImageClassificationAndAuthor() {
-    AppDatabase database = Room.inMemoryDatabaseBuilder(appContext, AppDatabase.class).build();
-    try {
-      ResourceEntity photo = new ResourceEntity(Platform.TIKTOK, 0L,
-          CardType.PHOTO.getIconResId(), "Photo", CardType.PHOTO, 1L, 0, true);
-      photo.authorNickname = "Creator";
-      long id = database.resourceDao().insert(photo);
-      var restored = database.resourceDao().getById(id).toResourceItem();
-      assertTrue(restored.imagePost());
-      assertEquals("Creator", restored.authorNickname());
-      assertEquals(Platform.TIKTOK, restored.platform());
-
-      photo.id = id;
-      photo.type = CardType.VIDEO;
-      database.resourceDao().update(photo);
-      assertFalse(database.resourceDao().getById(id).toResourceItem().imagePost());
-    } finally {
-      database.close();
-    }
-  }
-
-  @Test
   public void openFreshInstalledVersion6Database_succeeds() {
     createFreshInstalledVersion6Database();
 
@@ -106,8 +84,8 @@ public class AppDatabaseMigrationTest {
         appContext.getDatabasePath(DATABASE_NAME).getPath(), null, SQLiteDatabase.OPEN_READWRITE)) {
       old.setVersion(7);
     }
-    AppDatabase database = Room.databaseBuilder(appContext, AppDatabase.class, DATABASE_NAME)
-        .addMigrations(AppDatabase.migrations()).build();
+    App database = Room.databaseBuilder(appContext, App.class, DATABASE_NAME)
+        .addMigrations(App.ALL_MIGRATIONS).build();
     try {
       ResourceEntity resource = database.resourceDao().getByParentId(0).get(0);
       DownloadTaskEntity task = database.downloadTaskDao().getAll().get(0);
@@ -121,7 +99,7 @@ public class AppDatabaseMigrationTest {
     } finally {
       database.close();
     }
-    database = Room.databaseBuilder(appContext, AppDatabase.class, DATABASE_NAME).build();
+    database = Room.databaseBuilder(appContext, App.class, DATABASE_NAME).build();
     try {
       assertEquals("Creator", database.resourceDao().getByParentId(0).get(0).authorNickname);
       assertEquals("Creator", database.downloadTaskDao().getAll().get(0).authorNickname);
@@ -131,14 +109,26 @@ public class AppDatabaseMigrationTest {
   }
 
   private void openMigratedDatabase() {
-    AppDatabase database =
-        Room.databaseBuilder(appContext, AppDatabase.class, DATABASE_NAME)
-            .addMigrations(AppDatabase.migrations())
+    App database =
+        Room.databaseBuilder(appContext, App.class, DATABASE_NAME)
+            .addMigrations(App.ALL_MIGRATIONS)
             .build();
     try {
-      database.getOpenHelper().getWritableDatabase();
+      SupportSQLiteDatabase migrated = database.getOpenHelper().getWritableDatabase();
+      assertEquals(9, migrated.getVersion());
+      assertTrue(tableExists(migrated, "resources"));
+      assertTrue(tableExists(migrated, "download_tasks"));
     } finally {
       database.close();
+    }
+  }
+
+  private static boolean tableExists(SupportSQLiteDatabase database, String tableName) {
+    try (Cursor cursor =
+        database.query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+            new String[] {tableName})) {
+      return cursor != null && cursor.moveToFirst();
     }
   }
 

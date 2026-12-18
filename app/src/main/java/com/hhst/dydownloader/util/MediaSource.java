@@ -2,8 +2,8 @@ package com.hhst.dydownloader.util;
 
 import java.util.Locale;
 
-public final class MediaSourceUtils {
-  private MediaSourceUtils() {}
+public final class MediaSource {
+  private MediaSource() {}
 
   public static boolean isLikelyVideoSource(String source) {
     if (source == null || source.isBlank()) {

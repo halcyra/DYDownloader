@@ -56,40 +56,50 @@ public class TikTokDownloaderTest {
   }
 
   @Test
-  public void trustedShareUrl_onlyAllowsTikTokHosts() {
-    assertTrue(TikTokDownloader.isTrustedShareUrl("https://vm.tiktok.com/ZM1234567/"));
-    assertTrue(
-        TikTokDownloader.isTrustedShareUrl(
-            "https://www.tiktok.com/@user/video/7345678901234567890"));
-    assertFalse(TikTokDownloader.isTrustedShareUrl("https://example.com/video/7345678901234567890"));
-  }
-
-  @Test
-  public void isAccountLink_detectsUserProfileLinks() {
+  public void linkHelpers_classifyAccountAndMixLinks() {
     assertTrue(TikTokDownloader.isAccountLink("https://www.tiktok.com/@creator"));
     assertFalse(TikTokDownloader.isAccountLink("https://www.tiktok.com/@creator/video/1"));
-  }
-
-  @Test
-  public void isMixLink_detectsCollectionLinks() {
     assertTrue(
         TikTokDownloader.isMixLink(
             "https://www.tiktok.com/@creator/collection/list-7345678901234567890"));
+    assertTrue(
+        TikTokDownloader.isMixLink(
+            "https://www.tiktok.com/@creator?playlistId=7345678901234567890"));
+    assertTrue(
+        TikTokDownloader.isMixLink(
+            "https://www.tiktok.com/@creator?collectionid=7345678901234567890"));
     assertFalse(TikTokDownloader.isMixLink("https://www.tiktok.com/@creator"));
   }
 
   @Test
-  public void isMixLink_detectsPlaylistQueryLinks() {
-    assertTrue(
-        TikTokDownloader.isMixLink(
-            "https://www.tiktok.com/@creator?playlistId=7345678901234567890"));
+  public void loadAccountPage_waitsForExplicitContinuationAndReusesAccount() throws Exception {
+    TikTokDownloader downloader = new TikTokDownloader(buildAccountClient(), "msToken=base");
+    var first = downloader.loadAccountPage("https://www.tiktok.com/@creator", null, "0");
+    assertEquals(1, first.profiles().size());
+    assertEquals("1", first.nextCursor());
+    var second = downloader.loadAccountPage("", first.accountId(), first.nextCursor());
+    assertEquals("7345678901234567891", second.profiles().get(1).awemeId());
+    org.junit.Assert.assertNull(second.nextCursor());
   }
 
   @Test
-  public void isMixLink_detectsLowercaseCollectionIdQueryLinks() {
-    assertTrue(
-        TikTokDownloader.isMixLink(
-            "https://www.tiktok.com/@creator?collectionid=7345678901234567890"));
+  public void loadAccountPage_recoversFromTransientFailureWithoutSkippingPosts() throws Exception {
+    var calls = new AtomicInteger();
+    var client = new OkHttpClient.Builder().addInterceptor(chain -> {
+      Request request = chain.request();
+      if ("/explore".equals(request.url().encodedPath())) {
+        return response(request, 200, "text/html", "{\"wid\":\"7350000000000000000\"}");
+      }
+      assertEquals("42", request.url().queryParameter("cursor"));
+      if (calls.incrementAndGet() == 1) return response(request, 503, "text/plain", "");
+      assertEquals("8", request.url().queryParameter("count"));
+      return response(request, 200, "application/json",
+          "{\"hasMore\":false,\"itemList\":[" + accountVideoItem(WORK_ITEM_ID) + "]}");
+    }).build();
+    var page = new TikTokDownloader(client, "msToken=base").loadAccountPage("", "creator", "42");
+    assertEquals(2, calls.get());
+    assertEquals(WORK_ITEM_ID, page.profiles().get(0).awemeId());
+    org.junit.Assert.assertNull(page.nextCursor());
   }
 
   @Test
@@ -154,32 +164,22 @@ public class TikTokDownloaderTest {
   }
 
   @Test
-  public void collectMixWorksInfo_readsCollectionIdFromPlaylistIdQueryParam() throws Exception {
+  public void collectMixWorksInfo_readsCollectionIdFromQueryParam() throws Exception {
     TikTokDownloader downloader =
-        new TikTokDownloader(buildCollectionClientUsingPlaylistQueryParam(), "msToken=base");
+        new TikTokDownloader(buildCollectionClientUsingQueryHtml("<html>query</html>"), "msToken=base");
 
-    List<AwemeProfile> profiles =
+    List<AwemeProfile> fromPlaylistId =
         downloader.collectMixWorksInfo(
             "https://www.tiktok.com/@creator?playlistId=7345678901234567890", "msToken=base");
-
-    assertEquals(1, profiles.size());
-    assertEquals("7345678901234567890", profiles.get(0).awemeId());
-    assertEquals("Collection title", profiles.get(0).collectionTitle());
-  }
-
-  @Test
-  public void collectMixWorksInfo_readsCollectionIdFromLowercaseCollectionidQueryParam()
-      throws Exception {
-    TikTokDownloader downloader =
-        new TikTokDownloader(buildCollectionClientUsingLowercaseCollectionIdQueryParam(), "msToken=base");
-
-    List<AwemeProfile> profiles =
+    List<AwemeProfile> fromCollectionId =
         downloader.collectMixWorksInfo(
             "https://www.tiktok.com/@creator?collectionid=7345678901234567890", "msToken=base");
 
-    assertEquals(1, profiles.size());
-    assertEquals("7345678901234567890", profiles.get(0).awemeId());
-    assertEquals("Collection title", profiles.get(0).collectionTitle());
+    assertEquals(1, fromPlaylistId.size());
+    assertEquals("7345678901234567890", fromPlaylistId.get(0).awemeId());
+    assertEquals("Collection title", fromPlaylistId.get(0).collectionTitle());
+    assertEquals(1, fromCollectionId.size());
+    assertEquals("7345678901234567890", fromCollectionId.get(0).awemeId());
   }
 
   @Test
@@ -402,7 +402,7 @@ public class TikTokDownloaderTest {
         .build();
   }
 
-  private static OkHttpClient buildCollectionClientUsingPlaylistQueryParam() {
+  private static OkHttpClient buildCollectionClientUsingQueryHtml(String creatorPageHtml) {
     return new OkHttpClient.Builder()
         .followRedirects(true)
         .addInterceptor(
@@ -419,41 +419,7 @@ public class TikTokDownloaderTest {
                     "msToken=resolved-token; Path=/");
               }
               if ("/@creator".equals(encodedPath)) {
-                return response(request, 200, "text/html", "<html>playlist query</html>");
-              }
-              if ("/api/mix/item_list/".equals(encodedPath)) {
-                assertEquals("7345678901234567890", request.url().queryParameter("collectionId"));
-                return response(
-                    request,
-                    200,
-                    "application/json",
-                    "{\"itemList\":["
-                        + collectionVideoItem("7345678901234567890")
-                        + "],\"hasMore\":false,\"cursor\":\"0\"}");
-              }
-              throw new IOException("Unexpected URL: " + url);
-            })
-        .build();
-  }
-
-  private static OkHttpClient buildCollectionClientUsingLowercaseCollectionIdQueryParam() {
-    return new OkHttpClient.Builder()
-        .followRedirects(true)
-        .addInterceptor(
-            chain -> {
-              Request request = chain.request();
-              String url = request.url().toString();
-              String encodedPath = request.url().encodedPath();
-              if ("/explore".equals(encodedPath)) {
-                return response(
-                    request,
-                    200,
-                    "text/html",
-                    "{\"wid\":\"7350000000000000000\"}",
-                    "msToken=resolved-token; Path=/");
-              }
-              if ("/@creator".equals(encodedPath)) {
-                return response(request, 200, "text/html", "<html>lowercase collection id query</html>");
+                return response(request, 200, "text/html", creatorPageHtml);
               }
               if ("/api/mix/item_list/".equals(encodedPath)) {
                 assertEquals("7345678901234567890", request.url().queryParameter("collectionId"));

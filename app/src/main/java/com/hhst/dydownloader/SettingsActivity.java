@@ -8,14 +8,13 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.textfield.TextInputEditText;
-import com.hhst.dydownloader.model.Platform;
 import com.hhst.dydownloader.util.CacheFiles;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class SettingsActivity extends AppCompatActivity {
   private final ExecutorService cacheExecutor = Executors.newSingleThreadExecutor();
-  private TextView currentLanguage, cacheText, cookieStatus, downloadSubdirectoriesSummary,
+  private TextView currentLanguage, cacheText, downloadSubdirectoriesSummary,
       clipboardAutoOpenSummary, fileNamingSummary;
   private MaterialSwitch downloadSubdirectoriesSwitch, clipboardAutoOpenSwitch;
   private boolean updatingSwitches;
@@ -42,7 +41,7 @@ public class SettingsActivity extends AppCompatActivity {
 
     currentLanguage = findViewById(R.id.currentLanguage);
     cacheText = findViewById(R.id.cacheSize);
-    cookieStatus = findViewById(R.id.cookieStatus);
+    getLifecycle().addObserver(new DouyinLoginStatus(findViewById(R.id.cookieStatus), true));
     downloadSubdirectoriesSummary = findViewById(R.id.downloadSubdirectoriesSummary);
     downloadSubdirectoriesSwitch = findViewById(R.id.downloadSubdirectoriesSwitch);
     clipboardAutoOpenSummary = findViewById(R.id.clipboardAutoOpenSummary);
@@ -78,7 +77,6 @@ public class SettingsActivity extends AppCompatActivity {
   protected void onResume() {
     super.onResume();
     updateCurrentLanguage();
-    updateCookieStatus();
     updateDownloadSubdirectorySetting();
     updateClipboardAutoOpenSetting();
     updateFileNameTemplate();
@@ -101,8 +99,7 @@ public class SettingsActivity extends AppCompatActivity {
         .setPositiveButton(
             R.string.dialog_ok,
             (dialog, which) -> {
-              CharSequence text = input.getText();
-              AppPrefs.setFileNameTemplate(this, text == null ? "" : text.toString());
+              AppPrefs.setFileNameTemplate(this, input.getText().toString());
               updateFileNameTemplate();
             })
         .setNegativeButton(R.string.dialog_cancel, null)
@@ -184,14 +181,6 @@ public class SettingsActivity extends AppCompatActivity {
     } else {
       cacheText.setText(getString(R.string.cache_size_mb, size / 1048576.0));
     }
-  }
-
-  private void updateCookieStatus() {
-    if (cookieStatus == null) {
-      return;
-    }
-    cookieStatus.setText(
-        AppPrefs.resolveCookieStatusResId(this, Platform.DOUYIN, Platform.TIKTOK));
   }
 
   private void bindSwitchRow(

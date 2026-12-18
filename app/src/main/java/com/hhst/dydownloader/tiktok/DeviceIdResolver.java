@@ -9,12 +9,12 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 
-public final class TikTokDeviceIdResolver {
+public final class DeviceIdResolver {
   private static final String EXPLORE_URL = "https://www.tiktok.com/explore";
   private static final Pattern DEVICE_ID_PATTERN = Pattern.compile("\"wid\":\"(\\d{19})\"");
   private final OkHttpClient httpClient;
 
-  public TikTokDeviceIdResolver(OkHttpClient httpClient) {
+  public DeviceIdResolver(OkHttpClient httpClient) {
     this.httpClient = httpClient;
   }
 

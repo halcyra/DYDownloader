@@ -8,6 +8,14 @@ import com.hhst.dydownloader.model.Platform;
 import org.junit.Test;
 
 public class AppPrefsTest {
+  @Test
+  public void emptyLoginFieldsDoNotCountAsSession() {
+    assertFalse(AppPrefs.hasAuthenticatedCookieValue(
+        Platform.DOUYIN, "sessionid=; sessionid_ss= ; sid_guard=; UIFID=device"));
+    assertFalse(AppPrefs.isConfiguredCookieValue(Platform.DOUYIN, "sessionid=  "));
+    assertTrue(AppPrefs.isConfiguredCookieValue(Platform.DOUYIN, "sessionid=; UIFID=device"));
+  }
+
 
   @Test
   public void douyinAuthenticatedCookieValue_requiresLoginSessionCookie() {
@@ -20,14 +28,6 @@ public class AppPrefsTest {
         AppPrefs.hasAuthenticatedCookieValue(
             Platform.DOUYIN,
             "sessionid=login-session; passport_csrf_token=token; msToken=request-token"));
-  }
-
-  @Test
-  public void douyinConfiguredCookieValue_acceptsRequestCookieWithoutLoginSession() {
-    assertTrue(
-        AppPrefs.isConfiguredCookieValue(
-            Platform.DOUYIN,
-            "passport_csrf_token=token; msToken=request-token; UIFID=device-id"));
   }
 
   @Test

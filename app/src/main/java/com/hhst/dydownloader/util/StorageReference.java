@@ -6,17 +6,21 @@ import android.net.Uri;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
+import android.util.Log;
 import android.webkit.MimeTypeMap;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.FileProvider;
 import com.hhst.dydownloader.DYDownloaderApp;
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.InputStream;
 import java.util.Locale;
 
-public final class StorageReferenceUtils {
-  private StorageReferenceUtils() {}
+public final class StorageReference {
+  private static final String TAG = "StorageReference";
+
+  private StorageReference() {}
 
   public static boolean isContentReference(@Nullable String reference) {
     return reference != null && reference.startsWith("content://");
@@ -39,8 +43,8 @@ public final class StorageReferenceUtils {
 
   public static Uri buildPublicDownloadDirectoryUri(@Nullable String relativeDir) {
     String relativePath =
-        Environment.DIRECTORY_DOWNLOADS + "/" + StoragePathUtils.PUBLIC_DOWNLOADS_DIRECTORY_NAME;
-    String normalizedRelativeDir = StoragePathUtils.normalizeRelativeDir(relativeDir);
+        Environment.DIRECTORY_DOWNLOADS + "/" + StoragePath.PUBLIC_DOWNLOADS_DIRECTORY_NAME;
+    String normalizedRelativeDir = StoragePath.normalizeRelativeDir(relativeDir);
     if (!normalizedRelativeDir.isBlank()) {
       relativePath += "/" + normalizedRelativeDir;
     }
@@ -50,7 +54,7 @@ public final class StorageReferenceUtils {
 
   public static File buildPublicDownloadDirectoryFile(@Nullable String relativeDir) {
     File rootDirectory = publicDownloadsRootDirectory();
-    String normalizedRelativeDir = StoragePathUtils.normalizeRelativeDir(relativeDir);
+    String normalizedRelativeDir = StoragePath.normalizeRelativeDir(relativeDir);
     return normalizedRelativeDir.isBlank()
         ? rootDirectory
         : new File(rootDirectory, normalizedRelativeDir);
@@ -95,7 +99,8 @@ public final class StorageReferenceUtils {
         return "";
       }
       return normalizePublicDownloadsRelativePath(cursor.getString(columnIndex));
-    } catch (Exception ignored) {
+    } catch (Exception e) {
+      Log.w(TAG, "Failed to resolve relative dir for " + reference, e);
       return "";
     }
   }
@@ -115,7 +120,10 @@ public final class StorageReferenceUtils {
     try (InputStream inputStream =
         safeContext.getContentResolver().openInputStream(Uri.parse(reference))) {
       return inputStream != null;
-    } catch (Exception ignored) {
+    } catch (FileNotFoundException e) {
+      return false;
+    } catch (Exception e) {
+      Log.w(TAG, "Failed to open content reference " + reference, e);
       return false;
     }
   }
@@ -134,7 +142,8 @@ public final class StorageReferenceUtils {
     }
     try {
       return safeContext.getContentResolver().delete(Uri.parse(reference), null, null) > 0;
-    } catch (Exception ignored) {
+    } catch (Exception e) {
+      Log.w(TAG, "Failed to delete content reference " + reference, e);
       return false;
     }
   }
@@ -194,7 +203,8 @@ public final class StorageReferenceUtils {
           return cursor.getString(columnIndex);
         }
       }
-    } catch (Exception ignored) {
+    } catch (Exception e) {
+      Log.w(TAG, "Failed to resolve display name for " + reference, e);
     }
     return "";
   }
@@ -216,7 +226,7 @@ public final class StorageReferenceUtils {
     if (relative.startsWith("/")) {
       relative = relative.substring(1);
     }
-    return StoragePathUtils.normalizeRelativeDir(relative);
+    return StoragePath.normalizeRelativeDir(relative);
   }
 
   private static String normalizePublicDownloadsRelativePath(@Nullable String relativePath) {
@@ -225,7 +235,7 @@ public final class StorageReferenceUtils {
       return "";
     }
     String publicRoot =
-        Environment.DIRECTORY_DOWNLOADS + "/" + StoragePathUtils.PUBLIC_DOWNLOADS_DIRECTORY_NAME;
+        Environment.DIRECTORY_DOWNLOADS + "/" + StoragePath.PUBLIC_DOWNLOADS_DIRECTORY_NAME;
     if (normalized.startsWith(publicRoot + "/")) {
       normalized = normalized.substring(publicRoot.length() + 1);
     } else if (normalized.equals(publicRoot)) {
@@ -234,12 +244,12 @@ public final class StorageReferenceUtils {
     if (normalized.endsWith("/")) {
       normalized = normalized.substring(0, normalized.length() - 1);
     }
-    return StoragePathUtils.normalizeRelativeDir(normalized);
+    return StoragePath.normalizeRelativeDir(normalized);
   }
 
   public static File publicDownloadsRootDirectory() {
     return new File(
         Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-        StoragePathUtils.PUBLIC_DOWNLOADS_DIRECTORY_NAME);
+        StoragePath.PUBLIC_DOWNLOADS_DIRECTORY_NAME);
   }
 }

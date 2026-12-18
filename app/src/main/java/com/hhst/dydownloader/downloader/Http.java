@@ -12,12 +12,12 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 
-public class HttpDownloader {
+public class Http {
   private static final int IO_BUFFER_SIZE = 64 * 1024;
   private final OkHttpClient client;
   private final PlatformRequestContext requestContext;
 
-  public HttpDownloader(OkHttpClient client, PlatformRequestContext requestContext) {
+  public Http(OkHttpClient client, PlatformRequestContext requestContext) {
     this.client = client;
     this.requestContext =
         requestContext == null

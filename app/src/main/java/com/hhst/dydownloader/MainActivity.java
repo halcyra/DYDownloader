@@ -19,11 +19,15 @@ import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.textfield.TextInputEditText;
 import com.hhst.dydownloader.manager.DownloadQueue;
-import com.hhst.dydownloader.share.ShareLinkResolver;
+import com.hhst.dydownloader.share.LinkResolver;
 
 public class MainActivity extends AppCompatActivity {
 
   private static final long EXIT_CONFIRM_WINDOW_MS = 2000L;
+  private static final long CLIPBOARD_CHECK_DELAY_MS = 250L;
+  private static final long CLIPBOARD_PROMPT_AUTO_HIDE_MS = 5000L;
+  private static final float CLIPBOARD_PROMPT_TRANSLATION_Y_PX = 24f;
+  private static final long CLIPBOARD_PROMPT_ANIM_DURATION_MS = 200L;
   private final Handler mainHandler = new Handler(Looper.getMainLooper());
   private View clipboardPrompt;
   private Runnable checkClipboardRunnable;
@@ -103,7 +107,7 @@ public class MainActivity extends AppCompatActivity {
         mainHandler.removeCallbacks(checkClipboardRunnable);
       }
       checkClipboardRunnable = this::checkClipboardLink;
-      mainHandler.postDelayed(checkClipboardRunnable, 250);
+      mainHandler.postDelayed(checkClipboardRunnable, CLIPBOARD_CHECK_DELAY_MS);
     }
   }
 
@@ -118,13 +122,10 @@ public class MainActivity extends AppCompatActivity {
 
   private void onDownloadClick() {
     var dialog = new BottomSheetDialog(this);
-    var parent = findViewById(android.R.id.content);
+    var parent = (android.view.ViewGroup) findViewById(android.R.id.content);
     var view =
         LayoutInflater.from(this)
-            .inflate(
-                R.layout.dialog_download_bottom_sheet,
-                parent instanceof android.view.ViewGroup ? (android.view.ViewGroup) parent : null,
-                false);
+            .inflate(R.layout.dialog_download_bottom_sheet, parent, false);
     dialog.setContentView(view);
 
     var urlInput = (TextInputEditText) view.findViewById(R.id.urlInput);
@@ -147,7 +148,7 @@ public class MainActivity extends AppCompatActivity {
     view.findViewById(R.id.btnLoad)
         .setOnClickListener(
             v -> {
-              var text = urlInput.getText() != null ? urlInput.getText().toString().trim() : "";
+              var text = urlInput.getText().toString().trim();
               if (text.isEmpty()) {
                 urlInput.setError(getString(R.string.hint_enter_url));
                 return;
@@ -184,7 +185,7 @@ public class MainActivity extends AppCompatActivity {
   }
 
   private boolean looksLikeSupportedLink(String text) {
-    return text != null && !text.isBlank() && ShareLinkResolver.containsSupportedLink(text);
+    return text != null && !text.isBlank() && LinkResolver.containsSupportedLink(text);
   }
 
   private void openResourceFromShareText(String text) {
@@ -214,15 +215,20 @@ public class MainActivity extends AppCompatActivity {
     }
     clipboardPrompt.animate().cancel();
     clipboardPrompt.setAlpha(0f);
-    clipboardPrompt.setTranslationY(24f);
+    clipboardPrompt.setTranslationY(CLIPBOARD_PROMPT_TRANSLATION_Y_PX);
     clipboardPrompt.setVisibility(View.VISIBLE);
     clipboardPrompt.bringToFront();
-    clipboardPrompt.animate().alpha(1f).translationY(0f).setDuration(200).start();
+    clipboardPrompt
+        .animate()
+        .alpha(1f)
+        .translationY(0f)
+        .setDuration(CLIPBOARD_PROMPT_ANIM_DURATION_MS)
+        .start();
     if (hideClipboardPromptRunnable != null) {
       mainHandler.removeCallbacks(hideClipboardPromptRunnable);
     }
     hideClipboardPromptRunnable = this::hideClipboardPrompt;
-    mainHandler.postDelayed(hideClipboardPromptRunnable, 5000);
+    mainHandler.postDelayed(hideClipboardPromptRunnable, CLIPBOARD_PROMPT_AUTO_HIDE_MS);
   }
 
   private void hideClipboardPrompt() {

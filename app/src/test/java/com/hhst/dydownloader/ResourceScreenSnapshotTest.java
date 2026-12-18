@@ -33,6 +33,8 @@ public class ResourceScreenSnapshotTest {
   @Test
   public void snapshot_rejectsIncompleteLegacyAndroidRecords() throws Exception {
     assertTrue(ResourceScreenSnapshot.restore(null, "[{\"leaf\":true}]").isEmpty());
+    File snapshotDir = Files.createTempDirectory("dy-resource-snapshot-empty").toFile();
+    assertTrue(ResourceScreenSnapshot.restore(snapshotDir, "").isEmpty());
   }
 
   @Test
@@ -87,11 +89,5 @@ public class ResourceScreenSnapshotTest {
     assertEquals(1, restored.get(0).children().size());
     assertEquals("aweme-1#video", restored.get(0).children().get(0).sourceKey());
     assertTrue(new File(snapshotDir, "screen-1.json").exists());
-  }
-
-  @Test
-  public void snapshot_restoreBlankTokenReturnsEmptyList() throws Exception {
-    File snapshotDir = Files.createTempDirectory("dy-resource-snapshot-empty").toFile();
-    assertTrue(ResourceScreenSnapshot.restore(snapshotDir, "").isEmpty());
   }
 }

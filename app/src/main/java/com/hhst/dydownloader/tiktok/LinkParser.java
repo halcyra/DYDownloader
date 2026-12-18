@@ -4,7 +4,7 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-public final class TikTokLinkParser {
+public final class LinkParser {
   private static final Pattern ITEM_ID_PATTERN =
       Pattern.compile(
           "https?://(?:www\\.)?tiktok\\.com/@[^\\s/]+/(?:video|photo)/(\\d{19})",
@@ -16,7 +16,7 @@ public final class TikTokLinkParser {
           "https?://(?:www\\.)?tiktok\\.com/@[^\\s/]+/(?:playlist|collection)/[^\\s\"']*?-(\\d{19})",
           Pattern.CASE_INSENSITIVE);
 
-  private TikTokLinkParser() {}
+  private LinkParser() {}
 
   public static Optional<String> extractItemId(String text) {
     return firstGroup(ITEM_ID_PATTERN, text);

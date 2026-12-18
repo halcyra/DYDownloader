@@ -6,7 +6,7 @@ import com.hhst.dydownloader.douyin.MediaType;
 import com.hhst.dydownloader.model.Platform;
 import com.hhst.dydownloader.model.ResourceItem;
 import com.hhst.dydownloader.tiktok.TikTokDownloader;
-import com.hhst.dydownloader.util.MediaSourceUtils;
+import com.hhst.dydownloader.util.MediaSource;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,9 +32,9 @@ final class DownloadPayloadFactory {
 
   DownloadPayload build(String cookie, ResourceItem item) throws Exception {
     List<String> urls = item.downloadUrls();
-    boolean imagePost = item.imagePost() || SourceKeyUtils.hasImageLeafMarker(item.sourceKey());
+    boolean imagePost = item.imagePost() || SourceKey.hasImageLeafMarker(item.sourceKey());
     AwemeProfile profile = null;
-    String baseSourceKey = SourceKeyUtils.baseOf(item.sourceKey());
+    String baseSourceKey = SourceKey.baseOf(item.sourceKey());
     List<MediaType> mediaTypes = inferMediaTypes(item, urls, imagePost);
 
     if (urls.isEmpty() && !baseSourceKey.isBlank()) {
@@ -42,10 +42,10 @@ final class DownloadPayloadFactory {
       urls = profile.downloadUrls();
       imagePost =
           profile.mediaType() == MediaType.IMAGE
-              || SourceKeyUtils.hasImageLeafMarker(item.sourceKey());
+              || SourceKey.hasImageLeafMarker(item.sourceKey());
       mediaTypes = inferMediaTypes(profile, urls, imagePost);
 
-      int imageIndex = SourceKeyUtils.imageLeafIndex(item.sourceKey());
+      int imageIndex = SourceKey.imageLeafIndex(item.sourceKey());
       if (imagePost && imageIndex >= 0 && imageIndex < urls.size()) {
         urls = List.of(urls.get(imageIndex));
         mediaTypes = List.of(mediaTypes.get(imageIndex));
@@ -62,8 +62,8 @@ final class DownloadPayloadFactory {
 
   private List<MediaType> inferMediaTypes(ResourceItem item, List<String> urls, boolean imagePost) {
     List<MediaType> types = new ArrayList<>(urls.size());
-    int liveLeafIndex = SourceKeyUtils.liveIndex(item.sourceKey());
-    int photoLeafIndex = SourceKeyUtils.photoIndex(item.sourceKey());
+    int liveLeafIndex = SourceKey.liveIndex(item.sourceKey());
+    int photoLeafIndex = SourceKey.photoIndex(item.sourceKey());
     for (String url : urls) {
       if (!imagePost) {
         types.add(MediaType.VIDEO);
@@ -71,7 +71,7 @@ final class DownloadPayloadFactory {
         types.add(MediaType.VIDEO);
       } else if (photoLeafIndex >= 0) {
         types.add(MediaType.IMAGE);
-      } else if (MediaSourceUtils.isLikelyVideoSource(url)) {
+      } else if (MediaSource.isLikelyVideoSource(url)) {
         types.add(MediaType.VIDEO);
       } else {
         types.add(MediaType.IMAGE);
@@ -143,7 +143,7 @@ final class DownloadPayloadFactory {
       if (child == null) {
         continue;
       }
-      int photoIndex = SourceKeyUtils.photoIndex(child.sourceKey());
+      int photoIndex = SourceKey.photoIndex(child.sourceKey());
       if (photoIndex >= 0 && photoIndex < covers.size()) {
         String candidate = firstNonBlank(firstUrl(child.downloadUrls()), child.thumbnailUrl());
         if (!candidate.isBlank()) {
@@ -152,7 +152,7 @@ final class DownloadPayloadFactory {
         continue;
       }
 
-      int liveIndex = SourceKeyUtils.liveIndex(child.sourceKey());
+      int liveIndex = SourceKey.liveIndex(child.sourceKey());
       if (liveIndex < 0 || liveIndex >= covers.size()) {
         continue;
       }
@@ -170,8 +170,8 @@ final class DownloadPayloadFactory {
     if (covers == null || covers.isEmpty() || item == null) {
       return;
     }
-    int photoIndex = SourceKeyUtils.photoIndex(item.sourceKey());
-    int liveIndex = SourceKeyUtils.liveIndex(item.sourceKey());
+    int photoIndex = SourceKey.photoIndex(item.sourceKey());
+    int liveIndex = SourceKey.liveIndex(item.sourceKey());
     if (photoIndex < 0 && liveIndex < 0) {
       return;
     }
@@ -240,7 +240,7 @@ final class DownloadPayloadFactory {
     }
     for (String url : urls) {
       String normalized = normalize(url);
-      if (!normalized.isBlank() && !MediaSourceUtils.isLikelyVideoSource(normalized)) {
+      if (!normalized.isBlank() && !MediaSource.isLikelyVideoSource(normalized)) {
         return normalized;
       }
     }

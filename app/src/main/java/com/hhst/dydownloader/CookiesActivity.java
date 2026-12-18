@@ -7,7 +7,6 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.hhst.dydownloader.model.Platform;
 
 public class CookiesActivity extends AppCompatActivity {
-  private TextView douyinCookieStatus;
   private TextView tiktokCookieStatus;
 
   @Override
@@ -30,7 +29,7 @@ public class CookiesActivity extends AppCompatActivity {
           return insets;
         });
 
-    douyinCookieStatus = findViewById(R.id.douyinCookieStatus);
+    getLifecycle().addObserver(new DouyinLoginStatus(findViewById(R.id.douyinCookieStatus), false));
     tiktokCookieStatus = findViewById(R.id.tiktokCookieStatus);
 
     findViewById(R.id.layoutDouyinCookies)
@@ -42,17 +41,12 @@ public class CookiesActivity extends AppCompatActivity {
   @Override
   protected void onResume() {
     super.onResume();
-    updateCookieStatus();
+    tiktokCookieStatus.setText(AppPrefs.resolveCookieStatusResId(this, Platform.TIKTOK));
   }
 
   private void openCookieLogin(Platform platform) {
     Intent intent = new Intent(this, CookieWebViewActivity.class);
     intent.putExtra(CookieWebViewActivity.EXTRA_PLATFORM, platform.name());
     startActivity(intent);
-  }
-
-  private void updateCookieStatus() {
-    douyinCookieStatus.setText(AppPrefs.resolveCookieStatusResId(this, Platform.DOUYIN));
-    tiktokCookieStatus.setText(AppPrefs.resolveCookieStatusResId(this, Platform.TIKTOK));
   }
 }

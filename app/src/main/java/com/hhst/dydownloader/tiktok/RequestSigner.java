@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
-public final class TikTokRequestSigner {
+public final class RequestSigner {
   private static final long MASK32 = 0xFFFFFFFFL;
 
   private static final String DYNOSAUR_PARAM = "X-Dynosaur";
@@ -39,7 +39,7 @@ public final class TikTokRequestSigner {
   private static final int[] ENCODER_B = {102, 0, 165, 1, 0};
   private static final int KEY_WORDS = 12;
 
-  private TikTokRequestSigner() {}
+  private RequestSigner() {}
 
   public static String sign(Map<String, String> params, String userAgent, String msToken) {
     return sign(
@@ -145,7 +145,7 @@ public final class TikTokRequestSigner {
       } else if (current > ' ' && current <= '~') {
         builder.append(current);
       } else {
-        // 代理对按整体取 UTF-8 字节，避免低位代理被单独编码
+        // Take UTF-8 bytes of the whole surrogate pair so the low surrogate is never encoded alone
         String unit = String.valueOf(current);
         if (Character.isHighSurrogate(current)
             && i + 1 < text.length()

@@ -1,5 +1,6 @@
 package com.hhst.dydownloader.douyin;
 
+import android.util.Log;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
@@ -18,7 +19,9 @@ import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 
-public final class DouyinMobileClient {
+public final class MobileClient {
+  private static final String TAG = "MobileClient";
+
   public interface DeviceStore {
     String load();
 
@@ -48,7 +51,7 @@ public final class DouyinMobileClient {
   private static volatile MobileDevice cachedDevice;
   private static volatile DeviceStore deviceStore;
 
-  private DouyinMobileClient() {}
+  private MobileClient() {}
 
   public static void setDeviceStore(DeviceStore store) {
     deviceStore = store;
@@ -65,9 +68,6 @@ public final class DouyinMobileClient {
     }
     for (int attempt = 0; attempt < MAX_DEVICE_ATTEMPTS; attempt++) {
       MobileDevice device = ensureDevice(client, mapper);
-      if (device == null) {
-        return Optional.empty();
-      }
       boolean rejectedByDevice = false;
       for (String host : DETAIL_HOSTS) {
         Map<String, String> params = buildBaseParams(device);
@@ -91,7 +91,8 @@ public final class DouyinMobileClient {
           if (root.path("status_code").asInt(0) == 0 && detail.isObject() && !detail.isEmpty()) {
             return Optional.of(detail);
           }
-        } catch (IOException | RuntimeException ignored) {
+        } catch (IOException | RuntimeException e) {
+          Log.d(TAG, "Mobile detail attempt failed for " + host, e);
         }
       }
       if (!rejectedByDevice) {
@@ -140,7 +141,8 @@ public final class DouyinMobileClient {
           }
           return registered;
         }
-      } catch (IOException | RuntimeException ignored) {
+      } catch (IOException | RuntimeException e) {
+        Log.d(TAG, "Device register attempt failed for " + registerUrl, e);
       }
     }
     cachedDevice =

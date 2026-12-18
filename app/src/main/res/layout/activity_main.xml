@@ -8,7 +8,6 @@
     tools:context=".MainActivity">
 
     <androidx.fragment.app.FragmentContainerView
-        android:id="@+id/fragmentContainer"
         android:name="com.hhst.dydownloader.HomeFragment"
         android:layout_width="0dp"
         android:layout_height="0dp"
@@ -65,7 +64,6 @@
                 app:tint="?attr/colorPrimary" />
 
             <TextView
-                android:id="@+id/clipboardPromptText"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"

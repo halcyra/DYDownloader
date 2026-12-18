@@ -17,21 +17,21 @@ import okhttp3.Response;
 import okhttp3.ResponseBody;
 import org.junit.Test;
 
-public class HttpDownloaderTest {
+public class HttpTest {
 
   @Test
   public void download_cancellationRemovesPartialFile() throws Exception {
     OkHttpClient client = new OkHttpClient.Builder()
         .addInterceptor(chain -> response(chain.request(), 200, "image/jpeg", jpegBytes(), null))
         .build();
-    HttpDownloader downloader =
-        new HttpDownloader(client, PlatformRequestContexts.forPlatform(Platform.DOUYIN, ""));
+    Http downloader =
+        new Http(client, PlatformRequestContexts.forPlatform(Platform.DOUYIN, ""));
     File output = new File(Files.createTempDirectory("cancel-download").toFile(), "image.jpg");
     try {
       downloader.download("https://example.com/image.jpg", output,
           (progress, downloaded, total) -> {
             if (downloaded > 0) throw new java.util.concurrent.CancellationException();
-          }, HttpDownloader.ExpectedContent.IMAGE);
+          }, Http.ExpectedContent.IMAGE);
       fail("Download should be cancelled");
     } catch (java.util.concurrent.CancellationException expected) {
       assertFalse(output.exists());
@@ -67,8 +67,8 @@ public class HttpDownloaderTest {
                       String.valueOf(jpegBytes().length));
                 })
             .build();
-    HttpDownloader downloader =
-        new HttpDownloader(
+    Http downloader =
+        new Http(
             client, PlatformRequestContexts.forPlatform(Platform.TIKTOK, "sessionid=1"));
     File output = Files.createTempFile("http-downloader", ".jpg").toFile();
     output.deleteOnExit();
@@ -77,7 +77,7 @@ public class HttpDownloaderTest {
         "https://www.tiktok.com/file.jpg",
         output,
         null,
-        HttpDownloader.ExpectedContent.IMAGE);
+        Http.ExpectedContent.IMAGE);
 
     assertEquals(1, requestCount.get());
     assertEquals("GET", getMethod.get());
@@ -101,8 +101,8 @@ public class HttpDownloaderTest {
                   return response(request, 200, "image/jpeg", jpegBytes(), null);
                 })
             .build();
-    HttpDownloader downloader =
-        new HttpDownloader(
+    Http downloader =
+        new Http(
             client, PlatformRequestContexts.forPlatform(Platform.TIKTOK, "sessionid=1"));
     File output = Files.createTempFile("http-downloader-no-cookie", ".jpg").toFile();
     output.deleteOnExit();
@@ -111,7 +111,7 @@ public class HttpDownloaderTest {
         "https://cdn.example.com/file.jpg",
         output,
         null,
-        HttpDownloader.ExpectedContent.IMAGE);
+        Http.ExpectedContent.IMAGE);
 
     assertEquals(1, requestCount.get());
     assertNull(getCookie.get());

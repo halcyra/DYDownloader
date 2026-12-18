@@ -4,7 +4,7 @@ import android.app.Activity;
 import android.app.Application;
 import android.os.Bundle;
 import androidx.annotation.NonNull;
-import com.hhst.dydownloader.douyin.DouyinMobileClient;
+import com.hhst.dydownloader.douyin.MobileClient;
 import com.squareup.picasso.LruCache;
 import com.squareup.picasso.OkHttp3Downloader;
 import com.squareup.picasso.Picasso;
@@ -28,8 +28,8 @@ public class DYDownloaderApp extends Application {
     super.onCreate();
     instance = this;
     AppLocaleManager.applySavedLocale(this);
-    DouyinMobileClient.setDeviceStore(
-        new DouyinMobileClient.DeviceStore() {
+    MobileClient.setDeviceStore(
+        new MobileClient.DeviceStore() {
           @Override
           public String load() {
             return AppPrefs.getDouyinMobileDevice(DYDownloaderApp.this);
@@ -62,7 +62,7 @@ public class DYDownloaderApp extends Application {
 
           @Override
           public void onActivityStopped(@NonNull Activity activity) {
-            startedActivities = Math.max(0, startedActivities - 1);
+            startedActivities--;
           }
 
           @Override

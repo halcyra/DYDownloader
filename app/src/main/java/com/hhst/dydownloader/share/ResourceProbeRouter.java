@@ -1,7 +1,7 @@
 package com.hhst.dydownloader.share;
 
 import com.hhst.dydownloader.model.Platform;
-import com.hhst.dydownloader.share.ShareLinkResolver.LinkKind;
+import com.hhst.dydownloader.share.LinkResolver.LinkKind;
 import java.net.URI;
 import java.util.List;
 import java.util.Locale;
@@ -13,7 +13,7 @@ public final class ResourceProbeRouter {
   private ResourceProbeRouter() {}
 
   public static Plan plan(String text) {
-    ShareLinkResolver.Result resolved = ShareLinkResolver.resolve(text);
+    LinkResolver.Result resolved = LinkResolver.resolve(text);
     if (!resolved.supported()) {
       return Plan.unsupported();
     }

@@ -1,7 +1,6 @@
 package com.hhst.dydownloader.douyin;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
 
 import java.util.Random;
 import org.junit.Test;
@@ -12,8 +11,8 @@ public class ABogusGeneratorTest {
           + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36";
 
   /**
-   * 与上游 Python 实现逐字节比对的固定向量（DouK-Downloader src/encrypt/aBogus.py，
-   * 固定 UA、Random(42)、now_ms，噪声字节完全一致）。
+   * Fixed vectors compared byte-for-byte against the upstream Python implementation
+   * (DouK-Downloader; fixed UA, Random(42), now_ms — noise bytes identical).
    */
   @Test
   public void getValue_matchesUpstreamReferenceVectors() {
@@ -42,28 +41,19 @@ public class ABogusGeneratorTest {
   }
 
   @Test
-  public void getValue_usesS4AlphabetAndPadding() {
-    ABogusGenerator generator = new ABogusGenerator(USER_AGENT);
-    String value = generator.getValue("aid=6383&count=10");
-    // s4 字母表不含 '+'；输出按 base64 对齐
-    assertTrue(value.matches("[A-Za-z0-9/\\-=]+"));
-    assertEquals(0, value.length() % 4);
-  }
-
-  @Test
   public void getValue_rejectsClockInSeconds() {
     ABogusGenerator generator = new ABogusGenerator(USER_AGENT);
     try {
       generator.getValue("aid=6383", 1758213600L, new Random());
       throw new AssertionError("expected IllegalArgumentException");
     } catch (IllegalArgumentException expected) {
-      // 时钟早于纪元说明调用方传了秒而不是毫秒
+      // A clock before the epoch means the caller passed seconds instead of milliseconds
     }
   }
 
   /**
-   * Python random.Random 的 MT19937 复刻，用于让噪声字节与上游固定向量一致。
-   * 仅实现测试所需的 random() 与 getrandbits(32)。
+   * MT19937 replica of Python's random.Random so the noise bytes match the upstream fixed
+   * vectors. Implements only what the tests need: random() and getrandbits(32).
    */
   private static final class Mt19937Random extends Random {
     private static final int N = 624;

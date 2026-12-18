@@ -7,14 +7,14 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.CRC32;
 
-public final class StoragePathUtils {
+public final class StoragePath {
   public static final String PUBLIC_DOWNLOADS_DIRECTORY_NAME = "DYDownloader";
   public static final String DEFAULT_FILE_NAME_TEMPLATE = "{desc}";
   private static final int MAX_SEGMENT_LENGTH = 48;
   private static final int MAX_FILE_NAME_LENGTH = 96;
   private static final Pattern TEMPLATE_FIELD = Pattern.compile("\\{(author|desc|date|id)\\}");
 
-  private StoragePathUtils() {}
+  private StoragePath() {}
 
   public static String expandFileNameTemplate(
       String template, String author, String desc, String date, String id) {

@@ -4,7 +4,7 @@ import com.hhst.dydownloader.model.Platform;
 import com.hhst.dydownloader.util.HostAllowList;
 import java.util.List;
 
-public record CookiePlatformConfig(
+public record PlatformConfig(
     Platform platform,
     String loginUrl,
     String cookieUrl,
@@ -12,17 +12,17 @@ public record CookiePlatformConfig(
     boolean allowExternalAppRedirects,
     List<String> trustedHostSuffixes) {
 
-  public CookiePlatformConfig {
+  public PlatformConfig {
     platform = platform == null ? Platform.DOUYIN : platform;
     trustedHostSuffixes =
         trustedHostSuffixes == null ? List.of() : List.copyOf(trustedHostSuffixes);
   }
 
-  public static CookiePlatformConfig forPlatform(Platform platform) {
+  public static PlatformConfig forPlatform(Platform platform) {
     Platform safePlatform = platform == null ? Platform.DOUYIN : platform;
     return switch (safePlatform) {
       case DOUYIN ->
-          new CookiePlatformConfig(
+          new PlatformConfig(
               Platform.DOUYIN,
               "https://www.douyin.com/user/self",
               "https://www.douyin.com/",
@@ -30,7 +30,7 @@ public record CookiePlatformConfig(
               false,
               List.of("douyin.com", "iesdouyin.com"));
       case TIKTOK ->
-          new CookiePlatformConfig(
+          new PlatformConfig(
               Platform.TIKTOK,
               "https://www.tiktok.com/login",
               "https://www.tiktok.com/",

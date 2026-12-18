@@ -13,26 +13,26 @@ import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 import com.hhst.dydownloader.R;
-import com.hhst.dydownloader.manager.SourceKeyUtils;
+import com.hhst.dydownloader.manager.SourceKey;
 import com.hhst.dydownloader.model.CardType;
 import com.hhst.dydownloader.model.ResourceItem;
-import com.hhst.dydownloader.util.StorageReferenceUtils;
+import com.hhst.dydownloader.util.StorageReference;
 import com.squareup.picasso.Picasso;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
-public class ResourceAdapter extends RecyclerView.Adapter<ResourceAdapter.ResourceViewHolder> {
+public class Resource extends RecyclerView.Adapter<Resource.ViewHolder> {
 
   private final List<ResourceItem> resourceList = new ArrayList<>();
-  private final OnResourceClickListener listener;
+  private final Listener listener;
   private final SelectionState selectionState;
   private final boolean isFromReferrer;
 
-  public ResourceAdapter(
+  public Resource(
       List<ResourceItem> initialList,
       SelectionState selectionState,
-      OnResourceClickListener listener,
+      Listener listener,
       boolean isFromReferrer) {
     if (initialList != null) this.resourceList.addAll(initialList);
     this.listener = listener;
@@ -75,18 +75,18 @@ public class ResourceAdapter extends RecyclerView.Adapter<ResourceAdapter.Resour
 
   @NonNull
   @Override
-  public ResourceViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-    return new ResourceViewHolder(
+  public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+    return new ViewHolder(
         LayoutInflater.from(parent.getContext()).inflate(R.layout.item_resource, parent, false));
   }
 
   @Override
-  public void onBindViewHolder(@NonNull ResourceViewHolder holder, int position) {
+  public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
     var item = resourceList.get(position);
     if (item.type() == CardType.PHOTO
         && item.downloadPath() != null
         && !item.downloadPath().isEmpty()) {
-      if (StorageReferenceUtils.isContentReference(item.downloadPath())) {
+      if (StorageReference.isContentReference(item.downloadPath())) {
         Picasso.get()
             .load(Uri.parse(item.downloadPath()))
             .fit()
@@ -116,7 +116,7 @@ public class ResourceAdapter extends RecyclerView.Adapter<ResourceAdapter.Resour
       holder.resourceImage.setImageResource(item.imageResId());
     }
 
-    boolean isLivePhoto = SourceKeyUtils.liveIndex(item.sourceKey()) >= 0;
+    boolean isLivePhoto = SourceKey.liveIndex(item.sourceKey()) >= 0;
     holder.resourceTypeIcon.setImageResource(
         isLivePhoto ? R.drawable.ic_live_photo : item.type().getIconResId());
     if (!item.isLeaf() && item.imagePost() && item.childrenNum() > 1) {
@@ -200,7 +200,7 @@ public class ResourceAdapter extends RecyclerView.Adapter<ResourceAdapter.Resour
     return resourceList.size();
   }
 
-  public interface OnResourceClickListener {
+  public interface Listener {
     void onResourceClick(ResourceItem item);
 
     void onResourceSelectToggle(ResourceItem item, int position);
@@ -214,12 +214,12 @@ public class ResourceAdapter extends RecyclerView.Adapter<ResourceAdapter.Resour
     boolean isDownloaded(ResourceItem item);
   }
 
-  static class ResourceViewHolder extends RecyclerView.ViewHolder {
+  static class ViewHolder extends RecyclerView.ViewHolder {
     final ImageView resourceImage, resourceTypeIcon, checkIcon;
     final TextView resourceText, resourceCountBadge;
     final View checkContainer;
 
-    ResourceViewHolder(@NonNull View itemView) {
+    ViewHolder(@NonNull View itemView) {
       super(itemView);
       resourceImage = itemView.findViewById(R.id.resourceImage);
       resourceTypeIcon = itemView.findViewById(R.id.resourceTypeIcon);

@@ -9,8 +9,8 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import androidx.annotation.RequiresApi;
-import com.hhst.dydownloader.util.StoragePathUtils;
-import com.hhst.dydownloader.util.StorageReferenceUtils;
+import com.hhst.dydownloader.util.StoragePath;
+import com.hhst.dydownloader.util.StorageReference;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -38,8 +38,8 @@ final class DownloadStorage {
     if (sourceFile == null || !sourceFile.exists() || !sourceFile.isFile()) {
       throw new IOException("Source file missing");
     }
-    String safeName = StoragePathUtils.sanitizeFileName(fileName, sourceFile.getName());
-    String safeRelativeDir = StoragePathUtils.normalizeRelativeDir(relativeDir);
+    String safeName = StoragePath.sanitizeFileName(fileName, sourceFile.getName());
+    String safeRelativeDir = StoragePath.normalizeRelativeDir(relativeDir);
     try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         return storeInMediaStore(sourceFile, safeRelativeDir, safeName, mimeType);
@@ -124,7 +124,7 @@ final class DownloadStorage {
 
   private String storeInPublicDownloads(File sourceFile, String relativeDir, String fileName)
       throws IOException {
-    File downloadsRoot = StorageReferenceUtils.publicDownloadsRootDirectory();
+    File downloadsRoot = StorageReference.publicDownloadsRootDirectory();
     File targetDir = relativeDir.isBlank() ? downloadsRoot : new File(downloadsRoot, relativeDir);
     if (!targetDir.exists() && !targetDir.mkdirs()) {
       throw new IOException("Failed to create public download directory");
@@ -140,7 +140,7 @@ final class DownloadStorage {
   private String buildRelativePath(String relativeDir) {
     return Environment.DIRECTORY_DOWNLOADS
         + "/"
-        + StoragePathUtils.PUBLIC_DOWNLOADS_DIRECTORY_NAME
+        + StoragePath.PUBLIC_DOWNLOADS_DIRECTORY_NAME
         + "/"
         + (relativeDir.isBlank() ? "" : relativeDir + "/");
   }

@@ -1,12 +1,12 @@
 package com.hhst.dydownloader.manager;
 
-public final class SourceKeyUtils {
+public final class SourceKey {
   private static final String DOUYIN_PREFIX = "DOUYIN:";
   private static final String TIKTOK_PREFIX = "TIKTOK:";
   private static final String PHOTO_MARKER = "#photo:";
   private static final String LIVE_MARKER = "#live:";
 
-  private SourceKeyUtils() {}
+  private SourceKey() {}
 
   public static String normalize(String key) {
     return key == null ? "" : key.trim();

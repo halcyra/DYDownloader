@@ -13,11 +13,11 @@ import androidx.annotation.Nullable;
 import com.hhst.dydownloader.db.ResourceDao;
 import com.hhst.dydownloader.db.ResourceEntity;
 import com.hhst.dydownloader.manager.DownloadQueue;
-import com.hhst.dydownloader.manager.SourceKeyUtils;
+import com.hhst.dydownloader.manager.SourceKey;
 import com.hhst.dydownloader.model.CardType;
 import com.hhst.dydownloader.model.Platform;
 import com.hhst.dydownloader.model.ResourceItem;
-import com.hhst.dydownloader.util.StorageReferenceUtils;
+import com.hhst.dydownloader.util.StorageReference;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -28,6 +28,8 @@ import java.util.Map;
 import java.util.Set;
 
 public final class ResourceActions {
+  private static final String INITIAL_URI_EXTRA = "android.provider.extra.INITIAL_URI";
+
   private ResourceActions() {}
 
   public static LocalMedia resolveLocalMedia(
@@ -36,7 +38,7 @@ public final class ResourceActions {
     if (target != null) {
       return resolveLocalMedia(resourceDao, target, item.text());
     }
-    if (item != null && StorageReferenceUtils.exists(null, item.downloadPath())) {
+    if (item != null && StorageReference.exists(null, item.downloadPath())) {
       return new LocalMedia(item.text(), null, List.of(item.downloadPath()));
     }
     return LocalMedia.empty(item != null ? item.text() : "");
@@ -54,8 +56,8 @@ public final class ResourceActions {
       return false;
     }
     String reference = media.references().get(0);
-    Uri uri = StorageReferenceUtils.toShareableUri(context, reference);
-    String mimeType = StorageReferenceUtils.resolveMimeType(context, reference);
+    Uri uri = StorageReference.toShareableUri(context, reference);
+    String mimeType = StorageReference.resolveMimeType(context, reference);
     Intent intent =
         new Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, mimeType)
@@ -80,7 +82,7 @@ public final class ResourceActions {
     ArrayList<Uri> uris = new ArrayList<>(media.references().size());
     ClipData clipData = null;
     for (String reference : media.references()) {
-      Uri uri = StorageReferenceUtils.toShareableUri(context, reference);
+      Uri uri = StorageReference.toShareableUri(context, reference);
       uris.add(uri);
       if (clipData == null) {
         clipData = ClipData.newRawUri(media.displayName(), uri);
@@ -93,7 +95,7 @@ public final class ResourceActions {
     if (uris.size() == 1) {
       intent =
           new Intent(Intent.ACTION_SEND)
-              .setType(StorageReferenceUtils.resolveMimeType(context, media.references().get(0)))
+              .setType(StorageReference.resolveMimeType(context, media.references().get(0)))
               .putExtra(Intent.EXTRA_STREAM, uris.get(0));
     } else {
       intent =
@@ -125,10 +127,10 @@ public final class ResourceActions {
     }
     String relativeDir = resolveDownloadDirectory(item, context);
     try {
-      java.io.File directory = StorageReferenceUtils.buildPublicDownloadDirectoryFile(relativeDir);
+      java.io.File directory = StorageReference.buildPublicDownloadDirectoryFile(relativeDir);
       if (directory.exists() && directory.isDirectory()) {
         Uri directUri =
-            StorageReferenceUtils.buildPublicDownloadDirectoryShareUri(context, relativeDir);
+            StorageReference.buildPublicDownloadDirectoryShareUri(context, relativeDir);
         Intent directIntent =
             new Intent(Intent.ACTION_VIEW)
                 .setDataAndType(directUri, DocumentsContract.Document.MIME_TYPE_DIR)
@@ -140,7 +142,7 @@ public final class ResourceActions {
     } catch (ActivityNotFoundException | SecurityException ignored) {
     }
 
-    Uri directoryUri = StorageReferenceUtils.buildPublicDownloadDirectoryUri(relativeDir);
+    Uri directoryUri = StorageReference.buildPublicDownloadDirectoryUri(relativeDir);
     try {
       Intent intent =
           new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
@@ -149,7 +151,7 @@ public final class ResourceActions {
               .addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
               .addFlags(Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        intent.putExtra("android.provider.extra.INITIAL_URI", directoryUri);
+        intent.putExtra(INITIAL_URI_EXTRA, directoryUri);
       }
       context.startActivity(intent);
       return true;
@@ -368,9 +370,7 @@ public final class ResourceActions {
     Map<Long, ResourceEntity> entitiesById = new HashMap<>();
     if (!idSet.isEmpty()) {
       for (ResourceEntity entity : resourceDao.getByIds(new ArrayList<>(idSet))) {
-        if (entity != null) {
-          entitiesById.put(entity.id, entity);
-        }
+        entitiesById.put(entity.id, entity);
       }
     }
 
@@ -381,7 +381,7 @@ public final class ResourceActions {
       }
       for (ResourceEntity entity :
           resourceDao.getBySourceKeys(entry.getKey(), new ArrayList<>(entry.getValue()))) {
-        if (entity != null && entity.sourceKey != null) {
+        if (entity.sourceKey != null) {
           entitiesBySourceKey.put(platformSourceKey(entry.getKey(), entity.sourceKey), entity);
         }
       }
@@ -389,7 +389,7 @@ public final class ResourceActions {
 
     Set<Long> parentIds = new HashSet<>();
     for (ResourceItem item : items) {
-      if (item == null || item.isLeaf()) {
+      if (item.isLeaf()) {
         continue;
       }
       if (item.children() == null || item.children().isEmpty()) {
@@ -403,17 +403,15 @@ public final class ResourceActions {
     Map<Long, List<ResourceEntity>> childrenByParentId = new HashMap<>();
     if (!parentIds.isEmpty()) {
       for (ResourceEntity child : resourceDao.getByParentIds(new ArrayList<>(parentIds))) {
-        if (child != null) {
-          childrenByParentId
-              .computeIfAbsent(child.parentId, ignored -> new ArrayList<>())
-              .add(child);
-        }
+        childrenByParentId
+            .computeIfAbsent(child.parentId, ignored -> new ArrayList<>())
+            .add(child);
       }
     }
 
     for (ResourceItem item : items) {
-      if (item != null
-          && hasCompleteLocalMediaCached(item, entitiesById, entitiesBySourceKey, childrenByParentId)) {
+      if (hasCompleteLocalMediaCached(
+          item, entitiesById, entitiesBySourceKey, childrenByParentId)) {
         downloadedKeys.add(item.key());
       }
     }
@@ -428,9 +426,6 @@ public final class ResourceActions {
       return;
     }
     for (ResourceItem item : items) {
-      if (item == null) {
-        continue;
-      }
       if (item.id() != null && item.id() > 0) {
         idSet.add(item.id());
       }
@@ -455,9 +450,6 @@ public final class ResourceActions {
       ResourceItem item,
       Map<Long, ResourceEntity> entitiesById,
       Map<String, ResourceEntity> entitiesBySourceKey) {
-    if (item == null) {
-      return null;
-    }
     if (item.id() != null && item.id() > 0) {
       ResourceEntity byId = entitiesById.get(item.id());
       if (byId != null) {
@@ -475,9 +467,6 @@ public final class ResourceActions {
       Map<Long, ResourceEntity> entitiesById,
       Map<String, ResourceEntity> entitiesBySourceKey,
       Map<Long, List<ResourceEntity>> childrenByParentId) {
-    if (item == null) {
-      return false;
-    }
     if (item.isLeaf() && hasLocalFile(item.downloadPath())) {
       return true;
     }
@@ -502,16 +491,11 @@ public final class ResourceActions {
       return hasLocalFile(item.downloadPath()) || hasLocalFile(exactTarget.downloadPath);
     }
     for (ResourceEntity child : children) {
-      if (child == null || !hasLocalFile(child.downloadPath)) {
+      if (!hasLocalFile(child.downloadPath)) {
         return false;
       }
     }
     return true;
-  }
-
-  public static boolean hasCompleteLocalMedia(
-      @NonNull ResourceDao resourceDao, @Nullable ResourceItem item) {
-    return item != null && findDownloadedKeys(resourceDao, List.of(item)).contains(item.key());
   }
 
   public static boolean consolidateTopLevelResources(@NonNull ResourceDao resourceDao) {
@@ -533,7 +517,7 @@ public final class ResourceActions {
     for (Map.Entry<String, List<ResourceEntity>> entry : groups.entrySet()) {
       String groupKey = entry.getKey();
       List<ResourceEntity> group = entry.getValue();
-      if (group == null || group.isEmpty()) {
+      if (group.isEmpty()) {
         continue;
       }
 
@@ -551,7 +535,7 @@ public final class ResourceActions {
 
       if (group.size() > 1) {
         for (ResourceEntity duplicate : group) {
-          if (duplicate == null || duplicate.id == primary.id) {
+          if (duplicate.id == primary.id) {
             continue;
           }
           mergeTopLevelResourceInto(resourceDao, primary, duplicate);
@@ -602,9 +586,9 @@ public final class ResourceActions {
     if (root == null || root.parentId != 0) {
       return "";
     }
-    String normalizedSourceKey = SourceKeyUtils.normalize(root.sourceKey);
+    String normalizedSourceKey = SourceKey.normalize(root.sourceKey);
     if (!normalizedSourceKey.isBlank()) {
-      return SourceKeyUtils.baseOf(normalizedSourceKey);
+      return SourceKey.baseOf(normalizedSourceKey);
     }
     return "";
   }
@@ -700,7 +684,7 @@ public final class ResourceActions {
     if ((primary.sourceKey == null || primary.sourceKey.isBlank())
         && duplicate.sourceKey != null
         && !duplicate.sourceKey.isBlank()) {
-      primary.sourceKey = SourceKeyUtils.baseOf(duplicate.sourceKey);
+      primary.sourceKey = SourceKey.baseOf(duplicate.sourceKey);
     }
   }
 
@@ -857,7 +841,7 @@ public final class ResourceActions {
   private static String resolveDownloadDirectory(
       @NonNull ResourceItem item, @NonNull Context context) {
     if (item.downloadPath() != null && !item.downloadPath().isBlank()) {
-      return StorageReferenceUtils.resolvePublicDownloadRelativeDir(context, item.downloadPath());
+      return StorageReference.resolvePublicDownloadRelativeDir(context, item.downloadPath());
     }
     if (item.storageDir() != null && !item.storageDir().isBlank()) {
       return item.storageDir();
@@ -867,7 +851,7 @@ public final class ResourceActions {
 
   private static void addReference(
       LinkedHashMap<String, String> references, @Nullable String reference) {
-    if (StorageReferenceUtils.exists(null, reference)) {
+    if (StorageReference.exists(null, reference)) {
       references.put(reference, reference);
     }
   }
@@ -879,17 +863,17 @@ public final class ResourceActions {
   }
 
   private static boolean hasLocalFile(@Nullable String path) {
-    return StorageReferenceUtils.exists(null, path);
+    return StorageReference.exists(null, path);
   }
 
   private static boolean deleteFile(@Nullable String path) {
-    return StorageReferenceUtils.delete(null, path);
+    return StorageReference.delete(null, path);
   }
 
   private static String resolveMultiMimeType(Context context, List<String> references) {
     String topLevel = null;
     for (String reference : references) {
-      String mimeType = StorageReferenceUtils.resolveMimeType(context, reference);
+      String mimeType = StorageReference.resolveMimeType(context, reference);
       int slashIndex = mimeType.indexOf('/');
       if (slashIndex <= 0) {
         return "*/*";
@@ -915,11 +899,11 @@ public final class ResourceActions {
     if (keys == null) {
       return;
     }
-    String normalizedSourceKey = SourceKeyUtils.normalize(sourceKey);
+    String normalizedSourceKey = SourceKey.normalize(sourceKey);
     if (!normalizedSourceKey.isEmpty()) {
       keys.add(normalizedSourceKey);
       if (includeBaseKey) {
-        String baseKey = SourceKeyUtils.baseOf(normalizedSourceKey);
+        String baseKey = SourceKey.baseOf(normalizedSourceKey);
         if (!baseKey.isEmpty()) {
           keys.add(baseKey);
         }

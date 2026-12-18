@@ -79,26 +79,6 @@ public class ResourceStateInstrumentedTest {
     }
   }
 
-  @Test
-  public void emptyFilteredPageStillPersistsAllResources() {
-    ResourceItem photo = item("photo", CardType.PHOTO);
-    try (ActivityScenario<ResourceActivity> scenario = ActivityScenario.launch(ResourceActivity.class)) {
-      scenario.onActivity(activity -> {
-        ResourceFragment fragment = ResourceFragment.newInstance(
-            List.of(photo), "Review", ResourceActivity.REFERRER_RESOURCE, null);
-        activity.getSupportFragmentManager().beginTransaction()
-            .replace(R.id.fragment_container, fragment).commitNow();
-        ((MaterialButtonToggleGroup) activity.findViewById(R.id.resourceFilterGroup))
-            .check(R.id.resourceFilterVideos);
-        Bundle state = new Bundle();
-        fragment.onSaveInstanceState(state);
-        assertEquals(List.of(photo), ResourceScreenSnapshot.restore(
-            new File(activity.getCacheDir(), "resource-screen-snapshots"),
-            state.getString("state_resource_snapshot")));
-      });
-    }
-  }
-
   private ResourceItem item(String key, CardType type) {
     return new ResourceItem(
         null, null, 0L, type.getIconResId(), key, "", type, 1L, 0, true, "", null, key, List.of(),

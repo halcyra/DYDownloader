@@ -8,8 +8,9 @@ import android.util.Base64;
 import android.util.Log;
 import com.hhst.dydownloader.model.CardType;
 import com.hhst.dydownloader.model.Platform;
+import com.hhst.dydownloader.util.Cookies;
 import com.hhst.dydownloader.util.ShareUrls;
-import com.hhst.dydownloader.util.StoragePathUtils;
+import com.hhst.dydownloader.util.StoragePath;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.regex.Pattern;
@@ -20,7 +21,7 @@ import javax.crypto.spec.GCMParameterSpec;
 
 public final class AppPrefs {
   public static final String PREFS = "dydownloader_prefs";
-  public static final String KEY_COOKIE = "cookie";
+  public static final String KEY_DOUYIN_COOKIE = "cookie";
   public static final String KEY_LANGUAGE = "language";
   public static final String KEY_HOME_SORT = "home_sort";
   public static final String KEY_HOME_FILTER = "home_filter";
@@ -30,7 +31,8 @@ public final class AppPrefs {
   public static final String KEY_FILE_NAME_TEMPLATE = "file_name_template";
   private static final String KEY_DOUYIN_MOBILE_DEVICE = "douyin_mobile_device";
   private static final String TAG = "AppPrefs";
-  private static final String KEY_COOKIE_ENCRYPTED = "cookie_encrypted";
+  private static final String KEY_DOUYIN_COOKIE_ENCRYPTED = "cookie_encrypted";
+  private static final String KEY_DOUYIN_CHECK_LOGIN = "douyin_check_login";
   private static final String KEY_TIKTOK_COOKIE = "cookie_tiktok";
   private static final String KEY_TIKTOK_COOKIE_ENCRYPTED = "cookie_tiktok_encrypted";
   private static final String COOKIE_KEYSTORE = "AndroidKeyStore";
@@ -60,7 +62,7 @@ public final class AppPrefs {
     if (!encryptedCookie.isBlank()) {
       String decryptedCookie = decryptCookie(encryptedCookie);
       if (isConfiguredCookieValue(platform, decryptedCookie)) {
-        return normalizeCookie(decryptedCookie);
+        return Cookies.normalize(decryptedCookie);
       }
       sharedPreferences
           .edit()
@@ -70,6 +72,7 @@ public final class AppPrefs {
       return "";
     }
 
+    // Migration path for pre-encryption builds that stored the cookie as plaintext.
     String legacyCookie = sharedPreferences.getString(cookieStorageKey(platform), "");
     if (!isConfiguredCookieValue(platform, legacyCookie)) {
       if (!legacyCookie.isBlank()) {
@@ -78,14 +81,15 @@ public final class AppPrefs {
       return "";
     }
 
-    String normalizedCookie = normalizeCookie(legacyCookie);
+    String normalizedCookie = Cookies.normalize(legacyCookie);
     setCookie(context, platform, normalizedCookie);
     return normalizedCookie;
   }
 
   public static void setCookie(Context context, Platform platform, String cookie) {
     SharedPreferences.Editor editor = prefs(context).edit();
-    String normalizedCookie = normalizeCookie(cookie);
+    if (platform == Platform.DOUYIN) editor.remove(KEY_DOUYIN_CHECK_LOGIN);
+    String normalizedCookie = Cookies.normalize(cookie);
     if (!isConfiguredCookieValue(platform, normalizedCookie)) {
       editor.remove(cookieStorageKey(platform)).remove(encryptedCookieKey(platform)).apply();
       return;
@@ -109,11 +113,20 @@ public final class AppPrefs {
   }
 
   public static boolean hasAuthenticatedCookie(Context context, Platform platform) {
-    return hasAuthenticatedCookieValue(platform, getCookie(context, platform));
+    return (platform != Platform.DOUYIN || !shouldCheckDouyinLogin(context))
+        && hasAuthenticatedCookieValue(platform, getCookie(context, platform));
+  }
+
+  private static boolean shouldCheckDouyinLogin(Context context) {
+    return prefs(context).getBoolean(KEY_DOUYIN_CHECK_LOGIN, false);
+  }
+
+  static void setCheckDouyinLogin(Context context, boolean required) {
+    prefs(context).edit().putBoolean(KEY_DOUYIN_CHECK_LOGIN, required).apply();
   }
 
   public static boolean isConfiguredCookieValue(Platform platform, String cookie) {
-    String normalizedCookie = normalizeCookie(cookie);
+    String normalizedCookie = Cookies.normalize(cookie);
     if (normalizedCookie.isBlank()) {
       return false;
     }
@@ -123,7 +136,7 @@ public final class AppPrefs {
   }
 
   public static boolean hasAuthenticatedCookieValue(Platform platform, String cookie) {
-    String normalizedCookie = normalizeCookie(cookie);
+    String normalizedCookie = Cookies.normalize(cookie);
     if (normalizedCookie.isBlank()) {
       return false;
     }
@@ -150,8 +163,14 @@ public final class AppPrefs {
         if (platform == null) {
           continue;
         }
-        hasAuthenticated |= hasAuthenticatedCookie(context, platform);
-        hasConfigured |= hasConfiguredCookie(context, platform);
+        String cookie = getCookie(context, platform);
+        if (platform == Platform.DOUYIN && hasAuthenticatedCookieValue(platform, cookie)) {
+          // Saved fields are only a candidate session until the self profile is verified.
+          return shouldCheckDouyinLogin(context)
+              ? R.string.settings_status_check_login : R.string.settings_status_unknown;
+        }
+        hasAuthenticated |= hasAuthenticatedCookieValue(platform, cookie);
+        hasConfigured |= isConfiguredCookieValue(platform, cookie);
       }
     }
     if (hasAuthenticated) {
@@ -244,7 +263,7 @@ public final class AppPrefs {
   public static String getFileNameTemplate(Context context) {
     String template = prefs(context).getString(KEY_FILE_NAME_TEMPLATE, "");
     return template.isBlank()
-        ? StoragePathUtils.DEFAULT_FILE_NAME_TEMPLATE
+        ? StoragePath.DEFAULT_FILE_NAME_TEMPLATE
         : template.trim();
   }
 
@@ -257,16 +276,12 @@ public final class AppPrefs {
     }
   }
 
-  private static String normalizeCookie(String cookie) {
-    return cookie == null ? "" : cookie.trim();
-  }
-
   static String cookieStorageKey(Platform platform) {
-    return platform == Platform.TIKTOK ? KEY_TIKTOK_COOKIE : KEY_COOKIE;
+    return platform == Platform.TIKTOK ? KEY_TIKTOK_COOKIE : KEY_DOUYIN_COOKIE;
   }
 
   private static String encryptedCookieKey(Platform platform) {
-    return platform == Platform.TIKTOK ? KEY_TIKTOK_COOKIE_ENCRYPTED : KEY_COOKIE_ENCRYPTED;
+    return platform == Platform.TIKTOK ? KEY_TIKTOK_COOKIE_ENCRYPTED : KEY_DOUYIN_COOKIE_ENCRYPTED;
   }
 
   private static String[] cookieLoginFields(Platform platform) {
@@ -292,7 +307,8 @@ public final class AppPrefs {
     if (cookie == null || cookie.isBlank() || name == null || name.isBlank()) {
       return false;
     }
-    return Pattern.compile("(?:^|;\\s*)" + Pattern.quote(name) + "=").matcher(cookie).find();
+    return Pattern.compile("(?:^|;\\s*)" + Pattern.quote(name) + "=\\s*[^;\\s]")
+        .matcher(cookie).find();
   }
 
   private static String encryptCookie(String cookie) {

@@ -7,11 +7,11 @@ import java.util.Map;
 import java.util.Random;
 
 /**
- * 抖音 a_bogus 签名生成器，移植自 DouK-Downloader (TikTokDownloader) 的 bdms.js
- * (v1.0.1.19-fix.01) 逆向实现，与 src/encrypt/aBogus.py 保持一致。
+ * Douyin a_bogus signature generator, ported from DouK-Downloader.
  *
- * <p>本代算法不对 HTTP 方法做哈希，仅哈希 query 与 body；User-Agent 必须与请求
- * 实际发送的 User-Agent 一致，签名中的第三条摘要链会与其绑定。
+ * <p>This generation of the algorithm does not hash the HTTP method, only the query and body;
+ * the User-Agent must match the one actually sent with the request, because the third digest
+ * chain in the signature is bound to it.
  */
 final class ABogusGenerator {
   private static final String ALPHABET_S3 =
@@ -217,7 +217,7 @@ final class ABogusGenerator {
   }
 
   private static int[] digestOf(String text) {
-    // SM3(SM3(text + SALT))：内层摘要按原始字节参与外层哈希
+    // SM3(SM3(text + SALT)): the inner digest feeds the outer hash as raw bytes
     int[] inner = sm3ToArray(utf8(text + SALT));
     byte[] innerBytes = new byte[inner.length];
     for (int i = 0; i < inner.length; i++) {
@@ -226,7 +226,7 @@ final class ABogusGenerator {
     return sm3ToArray(innerBytes);
   }
 
-  /** 第三条链：RC4 加密 User-Agent，base64 编码后做一次 SM3。 */
+  /** Third chain: RC4-encrypt the User-Agent, base64-encode it, then a single SM3. */
   private static int[] userAgentDigest(String userAgent) {
     byte[] key = new byte[] {(byte) (ENV_FLAGS / 256), (byte) (ENV_FLAGS % 256), (byte) (DETECT_FLAGS % 256)};
     byte[] sealed = rc4(key, jsBytes(userAgent));
@@ -234,10 +234,11 @@ final class ABogusGenerator {
   }
 
   /**
-   * 按 SDK 的 charCodeAt 规则把字符串转为字节。
+   * Converts a string to bytes following the SDK's charCodeAt rules.
    *
-   * <p>非 UTF-8：逐个读取 UTF-16 码元，低于 U+0100 输出一字节，高于则输出两个
-   * 大端字节——汉字为两字节而 UTF-8 为三字节。
+   * <p>Not UTF-8: each UTF-16 code unit is read individually; below U+0100 emits one byte,
+   * above it emits two big-endian bytes — so Chinese characters become two bytes, not the
+   * three bytes UTF-8 would produce.
    */
   private static byte[] jsBytes(String text) {
     byte[] out = new byte[text.length() * 2];

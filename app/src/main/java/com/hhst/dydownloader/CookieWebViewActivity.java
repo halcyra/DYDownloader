@@ -16,7 +16,7 @@ import android.webkit.WebViewClient;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
-import com.hhst.dydownloader.cookies.CookiePlatformConfig;
+import com.hhst.dydownloader.cookies.PlatformConfig;
 import com.hhst.dydownloader.databinding.ActivityCookieWebviewBinding;
 import com.hhst.dydownloader.model.Platform;
 
@@ -28,7 +28,7 @@ public class CookieWebViewActivity extends AppCompatActivity {
 
   private ActivityCookieWebviewBinding binding;
   private Platform platform;
-  private CookiePlatformConfig config;
+  private PlatformConfig config;
 
   @SuppressLint("SetJavaScriptEnabled")
   @Override
@@ -38,7 +38,7 @@ public class CookieWebViewActivity extends AppCompatActivity {
     binding = ActivityCookieWebviewBinding.inflate(getLayoutInflater());
     setContentView(binding.getRoot());
     platform = resolvePlatform(getIntent());
-    config = CookiePlatformConfig.forPlatform(platform);
+    config = PlatformConfig.forPlatform(platform);
 
     setSupportActionBar(binding.toolbar);
     if (getSupportActionBar() != null) {
@@ -161,7 +161,7 @@ public class CookieWebViewActivity extends AppCompatActivity {
       externalIntent.addCategory(Intent.CATEGORY_BROWSABLE);
       startActivity(externalIntent);
       return true;
-    } catch (ActivityNotFoundException | java.net.URISyntaxException ignored) {
+    } catch (ActivityNotFoundException | java.net.URISyntaxException launchError) {
       if (!"intent".equalsIgnoreCase(scheme)) {
         return false;
       }
@@ -172,7 +172,7 @@ public class CookieWebViewActivity extends AppCompatActivity {
           binding.webView.loadUrl(fallbackUrl);
           return true;
         }
-      } catch (java.net.URISyntaxException ignoredAgain) {
+      } catch (java.net.URISyntaxException ignored) {
       }
       return false;
     }

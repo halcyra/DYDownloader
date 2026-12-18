@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase;
     version = 9,
     exportSchema = false)
 @TypeConverters({Converters.class})
-public abstract class AppDatabase extends RoomDatabase {
+public abstract class App extends RoomDatabase {
   private static final String DATABASE_NAME = "dydownloader_db";
   private static final String NORMALIZED_RESOURCE_PLATFORM_SQL =
       "CASE WHEN platform = 'TIKTOK' THEN 'TIKTOK' ELSE 'DOUYIN' END";
@@ -175,11 +175,7 @@ public abstract class AppDatabase extends RoomDatabase {
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
     MIGRATION_7_8, MIGRATION_8_9
   };
-  private static volatile AppDatabase instance;
-
-  static Migration[] migrations() {
-    return ALL_MIGRATIONS.clone();
-  }
+  private static volatile App instance;
 
   private static void replaceTable(
       SupportSQLiteDatabase database,
@@ -193,13 +189,13 @@ public abstract class AppDatabase extends RoomDatabase {
     database.execSQL("ALTER TABLE " + newTableName + " RENAME TO " + oldTableName);
   }
 
-  public static AppDatabase getDatabase(final Context context) {
+  public static App getDatabase(final Context context) {
     if (instance == null) {
-      synchronized (AppDatabase.class) {
+      synchronized (App.class) {
         if (instance == null) {
           instance =
               Room.databaseBuilder(
-                      context.getApplicationContext(), AppDatabase.class, DATABASE_NAME)
+                      context.getApplicationContext(), App.class, DATABASE_NAME)
                   .addMigrations(ALL_MIGRATIONS)
                   .build();
         }

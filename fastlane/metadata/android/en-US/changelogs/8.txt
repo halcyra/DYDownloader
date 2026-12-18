@@ -1,0 +1,4 @@
+- Run downloads via a foreground service with ongoing notifications
+- Support paginated "Load more" and rate-limit handling on creator profiles
+- Check Douyin login status automatically and refine card, preview, and icon UI
+- Simplify codebase structure and clean up low-value tests
